@@ -1,0 +1,27 @@
+name: Build Tethercam Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [Tethercam-manual-source.zip, '.github/workflows/build-windows.yml']
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract source
+        shell: pwsh
+        run: Expand-Archive -LiteralPath Tethercam-manual-source.zip -DestinationPath source
+      - name: Configure
+        run: cmake -S source/windows -B source/build/vs2026-x64 -A x64
+      - name: Build
+        run: cmake --build source/build/vs2026-x64 --config Release
+      - name: Install packaging tool
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: Package
+        shell: pwsh
+        run: ./source/windows/installer/build.ps1 -Version '0.1.20'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tethercam-Windows
+          path: source/build/vs2026-x64/Tethercam-*.msi
