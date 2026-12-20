@@ -20,7 +20,7 @@ jobs:
         run: dotnet tool install --global wix --version 5.0.2
       - name: Package
         shell: pwsh
-        run: ./source/windows/installer/build.ps1 -Version '0.1.20'
+        run: ./source/windows/installer/build.ps1 -Version '0.1.21'
       - uses: actions/upload-artifact@v4
         with:
           name: Tethercam-Windows
