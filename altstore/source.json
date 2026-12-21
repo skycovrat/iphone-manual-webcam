@@ -1,0 +1,202 @@
+{
+  "name": "Tethercam",
+  "identifier": "org.tethercam.source",
+  "subtitle": "iPhone as a Windows webcam over USB",
+  "description": "Free, open-source (GPL-3.0) app that turns your iPhone into a full-resolution webcam for Windows 11 over a USB cable. Install the Windows side from the MSI on the GitHub releases page.",
+  "iconURL": "https://raw.githubusercontent.com/duhbinci/tethercam/main/altstore/icon.png",
+  "website": "https://github.com/duhbinci/tethercam",
+  "tintColor": "#22A35E",
+  "apps": [
+    {
+      "name": "Tethercam",
+      "bundleIdentifier": "org.tethercam.app",
+      "developerName": "Tethercam contributors",
+      "subtitle": "Use your iPhone as a webcam on Windows over USB",
+      "localizedDescription": "Tethercam streams your iPhone camera to a Windows 11 PC over the USB cable, at up to 4K 60 fps, where it shows up as a normal webcam in Teams, Zoom, OBS, browsers and the Camera app. No account, no watermark, no Wi-Fi.\n\nYou also need the Windows app (MSI) from https://github.com/duhbinci/tethercam/releases and Apple Devices (Microsoft Store) on the PC.",
+      "iconURL": "https://raw.githubusercontent.com/duhbinci/tethercam/main/altstore/icon.png",
+      "tintColor": "#22A35E",
+      "category": "utilities",
+      "screenshots": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Tethercam streams your camera to your PC over the USB cable."
+        }
+      },
+      "versions": [
+        {
+          "version": "0.1.18",
+          "buildVersion": "28",
+          "date": "2026-11-02T07:01:24Z",
+          "localizedDescription": "Tethercam v0.1.18",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.18/Tethercam-unsigned.ipa",
+          "size": 304742,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.17",
+          "buildVersion": "24",
+          "date": "2026-10-19T04:23:31Z",
+          "localizedDescription": "Tethercam v0.1.17",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.17/Tethercam-unsigned.ipa",
+          "size": 304748,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.16",
+          "buildVersion": "23",
+          "date": "2026-10-19T03:57:56Z",
+          "localizedDescription": "Tethercam v0.1.16",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.16/Tethercam-unsigned.ipa",
+          "size": 302551,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.15",
+          "buildVersion": "22",
+          "date": "2026-10-19T02:18:58Z",
+          "localizedDescription": "Tethercam v0.1.15",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.15/Tethercam-unsigned.ipa",
+          "size": 302889,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.14",
+          "buildVersion": "21",
+          "date": "2026-10-16T06:51:56Z",
+          "localizedDescription": "Tethercam v0.1.14",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.14/Tethercam-unsigned.ipa",
+          "size": 235250,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.13",
+          "buildVersion": "20",
+          "date": "2026-10-16T06:43:54Z",
+          "localizedDescription": "Tethercam v0.1.13",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.13/Tethercam-unsigned.ipa",
+          "size": 235252,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.12",
+          "buildVersion": "19",
+          "date": "2026-10-15T20:29:35Z",
+          "localizedDescription": "Tethercam v0.1.12",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.12/Tethercam-unsigned.ipa",
+          "size": 235260,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.11",
+          "buildVersion": "13",
+          "date": "2026-10-13T14:59:05Z",
+          "localizedDescription": "Tethercam v0.1.11",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.11/Tethercam-unsigned.ipa",
+          "size": 235254,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.10",
+          "buildVersion": "12",
+          "date": "2026-10-13T06:51:56Z",
+          "localizedDescription": "Tethercam v0.1.10",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.10/Tethercam-unsigned.ipa",
+          "size": 235256,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.9",
+          "buildVersion": "11",
+          "date": "2026-10-13T04:44:38Z",
+          "localizedDescription": "Tethercam v0.1.9",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.9/Tethercam-unsigned.ipa",
+          "size": 220534,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.8",
+          "buildVersion": "10",
+          "date": "2026-10-13T04:35:10Z",
+          "localizedDescription": "Tethercam v0.1.8",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.8/Tethercam-unsigned.ipa",
+          "size": 220249,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.7",
+          "buildVersion": "9",
+          "date": "2026-10-13T04:10:53Z",
+          "localizedDescription": "Tethercam v0.1.7",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.7/Tethercam-unsigned.ipa",
+          "size": 219953,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.6",
+          "buildVersion": "8",
+          "date": "2026-10-13T04:02:35Z",
+          "localizedDescription": "Tethercam v0.1.6",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.6/Tethercam-unsigned.ipa",
+          "size": 219950,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.5",
+          "buildVersion": "7",
+          "date": "2026-10-13T03:56:55Z",
+          "localizedDescription": "Tethercam v0.1.5",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.5/Tethercam-unsigned.ipa",
+          "size": 219954,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.4",
+          "buildVersion": "6",
+          "date": "2026-10-13T03:31:19Z",
+          "localizedDescription": "Tethercam v0.1.4",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.4/Tethercam-unsigned.ipa",
+          "size": 219953,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.3",
+          "buildVersion": "5",
+          "date": "2026-10-13T03:10:57Z",
+          "localizedDescription": "Tethercam v0.1.3",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.3/Tethercam-unsigned.ipa",
+          "size": 183138,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.2",
+          "buildVersion": "4",
+          "date": "2026-10-13T03:01:53Z",
+          "localizedDescription": "Tethercam v0.1.2",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.2/Tethercam-unsigned.ipa",
+          "size": 179592,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.1",
+          "buildVersion": "3",
+          "date": "2026-10-13T02:56:36Z",
+          "localizedDescription": "Tethercam v0.1.1",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.1/Tethercam-unsigned.ipa",
+          "size": 179593,
+          "minOSVersion": "16.0"
+        },
+        {
+          "version": "0.1.0",
+          "buildVersion": "1",
+          "date": "2026-10-13T02:30:00Z",
+          "localizedDescription": "First alpha.",
+          "downloadURL": "https://github.com/duhbinci/tethercam/releases/download/v0.1.0-alpha.1/Tethercam-unsigned.ipa",
+          "size": 135129,
+          "minOSVersion": "16.0"
+        }
+      ]
+    }
+  ],
+  "news": []
+}

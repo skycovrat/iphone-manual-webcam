@@ -1,0 +1,40 @@
+name: windows
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S windows -B build/vs2026-x64 -A x64 "-DTETHERCAM_BUILD_VERSION=${{ inputs.version }}"
+      - name: Build (Debug)
+        run: cmake --build build/vs2026-x64 --config Debug
+      - name: Test
+        run: ctest --test-dir build/vs2026-x64 -C Debug --output-on-failure
+      - name: Build (Release)
+        run: cmake --build build/vs2026-x64 --config Release
+      - name: Wi-Fi smoke test (fakephone)
+        # Pair over the stand-in USB link, then stream over encrypted Wi-Fi through the in-process camera.
+        shell: pwsh
+        run: ./windows/scripts/wifi-smoke.ps1 -Build build/vs2026-x64 -Configuration Release
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build MSI
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          ./windows/installer/build.ps1 -Version "${{ inputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tethercam-windows
+          path: |
+            build/vs2026-x64/Tethercam-*.msi
+            build/vs2026-x64/tools/*/Release/*.exe

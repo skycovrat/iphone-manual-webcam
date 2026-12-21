@@ -1,0 +1,10 @@
+name: Manual camera IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    uses: ./.github/workflows/ios.yml
+    with:
+      version: "0.1.19"

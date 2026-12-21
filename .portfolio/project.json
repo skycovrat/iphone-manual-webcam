@@ -1,0 +1,26 @@
+{
+  "name": "Tethercam",
+  "tagline": "Your iPhone as a Windows or Linux webcam over USB, or Wi-Fi once paired, at up to 4K.",
+  "summary": "Tethercam turns an iPhone into a standard webcam on Windows 11 and Linux that Teams, Zoom, OBS, Streamlabs and browsers can use. The phone hardware-encodes H.264 and the PC decodes it on the GPU. On Windows, a virtual camera hands it to any app; on Linux, a v4l2loopback device does. No account, no watermark: plug in the cable and pick the camera. Pair once over the cable to use it over Wi-Fi, encrypted end to end.",
+  "status": "Beta",
+  "year": "2026",
+  "role": "Solo: design, Windows and Linux (C++), iOS (Swift), CI/CD",
+  "platforms": ["Windows 11", "Linux", "iOS 16+"],
+  "stack": ["C++20", "Media Foundation", "Direct2D", "Win32", "FFmpeg", "VA-API", "V4L2", "GTK", "Swift", "AVFoundation", "VideoToolbox", "Noise Protocol", "WiX", "GitHub Actions"],
+  "icon": "icon.png",
+  "highlights": [
+    { "title": "Full resolution", "text": "Every format the phone's lenses offer, up to 3840×2160 at 60 fps, exposed as standard webcam formats." },
+    { "title": "USB first, Wi-Fi optional", "text": "Video travels through Apple's USB tunnel, ~100 ms glass-to-glass at 1080p30. Pair once over the cable and it also works over Wi-Fi, encrypted with Noise; nothing leaves the local network." },
+    { "title": "A real virtual camera", "text": "A Frame Server media source registered with MFCreateVirtualCamera, so it works in every Windows 11 camera app." },
+    { "title": "Windows and Linux", "text": "The same shared C++ core drives both hosts: a Frame Server virtual camera on Windows, a v4l2loopback camera with VA-API decode on Linux; shipped as .msi, .deb and .rpm." },
+    { "title": "Built for streaming", "text": "A local status API lets stream overlays hide the camera while the phone is offline." }
+  ],
+  "screenshots": [
+    { "src": "screenshots/windows-app.png", "alt": "The Tethercam window on Windows showing a live 1080p test pattern with lens, mirror, rotate and quality controls", "caption": "The Windows app: live preview with Camera-app-style controls." }
+  ],
+  "links": [
+    { "label": "Download", "url": "https://github.com/duhbinci/tethercam/releases/latest", "primary": true },
+    { "label": "User guide", "url": "https://github.com/duhbinci/tethercam/blob/main/docs/USER_GUIDE.md" },
+    { "label": "Source", "url": "https://github.com/duhbinci/tethercam" }
+  ]
+}
