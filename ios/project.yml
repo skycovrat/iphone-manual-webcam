@@ -20,9 +20,23 @@ targets:
     type: application
     platform: iOS
     sources:
-      - Tethercam
-      - path: ../third_party/monocypher
-        excludes: ["*.md"]
+      - Tethercam/App/AppModel.swift
+      - Tethercam/App/ContentView.swift
+      - Tethercam/App/TethercamApp.swift
+      - Tethercam/Capture/BackgroundBlur.swift
+      - Tethercam/Capture/CameraController.swift
+      - Tethercam/Capture/DepthBokeh.swift
+      - Tethercam/Encode/H264Encoder.swift
+      - Tethercam/Net/Noise.swift
+      - Tethercam/Net/Server.swift
+      - Tethercam/Net/Session.swift
+      - Tethercam/Net/WifiChannel.swift
+      - Tethercam/Net/WifiPairings.swift
+      - Tethercam/Protocol/Wire.swift
+      - Tethercam/Assets.xcassets
+      - Tethercam/Tethercam-Bridging-Header.h
+      - ../third_party/monocypher/monocypher.c
+      - ../third_party/monocypher/monocypher.h
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.tethercam.app
@@ -49,7 +63,8 @@ targets:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - TethercamTests
+      - TethercamTests/NoiseTests.swift
+      - TethercamTests/WireTests.swift
       - path: ../docs/protocol-vectors/v1.txt
         buildPhase: resources
     dependencies:
