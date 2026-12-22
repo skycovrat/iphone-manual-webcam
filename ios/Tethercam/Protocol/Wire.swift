@@ -27,6 +27,7 @@ enum MessageType: UInt8 {
     case focusPoint = 0x18
     case videoConfig = 0x20
     case videoFrame = 0x21
+    case frameAck = 0x22
     case heartbeat = 0x30
     case status = 0x31
     case wifiPair = 0x40    // host -> device, over USB only
@@ -104,6 +105,7 @@ enum Message: Equatable, Sendable {
     case focusPoint(x: UInt16, y: UInt16)
     case videoConfig(codec: UInt8, width: UInt16, height: UInt16, fps: UInt16, parameterSets: Data)
     case videoFrame(ptsUs: UInt64, keyframe: Bool, data: Data)
+    case frameAck(ptsUs: UInt64)
     case heartbeat(sendTimeUs: UInt64)
     case status(thermal: UInt8, battery: UInt8, charging: Bool, bitrateKbps: UInt32, fpsX100: UInt16, cameraId: UInt8)
     case error(code: UInt16, message: String)
@@ -192,6 +194,7 @@ extension Message {
         case .focusPoint: return MessageType.focusPoint.rawValue
         case .videoConfig: return MessageType.videoConfig.rawValue
         case .videoFrame: return MessageType.videoFrame.rawValue
+        case .frameAck: return MessageType.frameAck.rawValue
         case .heartbeat: return MessageType.heartbeat.rawValue
         case .status: return MessageType.status.rawValue
         case .error: return MessageType.error.rawValue
@@ -243,6 +246,8 @@ extension Message {
             p.u64(pts); p.u8(key ? 1 : 0); p.bytes(data)
         case let .heartbeat(t):
             p.u64(t)
+        case let .frameAck(pts):
+            p.u64(pts)
         case let .status(thermal, battery, charging, bitrate, fps, camera):
             p.u8(thermal); p.u8(battery); p.u8(charging ? 1 : 0); p.u32(bitrate); p.u16(fps); p.u8(camera)
         case let .error(code, message):
@@ -293,6 +298,8 @@ extension Message {
                 cameras.append(CameraInfo(id: id, position: position, lens: lens, label: label, formats: formats))
             }
             msg = .caps(cameras: cameras, codecs: r.u8())
+        case .frameAck:
+            msg = .frameAck(ptsUs: r.u64())
         case .setCamera:
             msg = .setCamera(id: r.u8())
         case .setQuality:
@@ -375,5 +382,49 @@ struct StreamParser {
         buffer = buffer.subdata(in: (base + Wire.headerSize + len)..<buffer.endIndex)
         guard let msg = Message.decode(type: type, payload: payload) else { return .fatal }
         return .message(msg)
+    }
+}
+
+/// End-to-end flow control. A frame is admitted to the encoder only while the PC keeps up, so a slow
+/// link or decoder lowers the frame rate instead of building up delay. Frames are skipped before
+/// encoding, which keeps the H.264 reference chain intact. Inactive until the first FrameAck arrives,
+/// so an older PC app behaves as before. Thread-safe.
+final class FrameGate: @unchecked Sendable {
+    static let maxDelayUs: UInt64 = 150_000
+    static let forgetUs: UInt64 = 1_000_000
+
+    private let lock = NSLock()
+    private var pending: [UInt64] = []  // PTS of admitted, unacknowledged frames, oldest first
+    private var acking = false
+
+    var active: Bool { lock.lock(); defer { lock.unlock() }; return acking }
+
+    func admit(ptsUs: UInt64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard acking else { return true }
+        // A frame the encoder or sender dropped is never acknowledged: do not wait for it forever.
+        pending.removeAll { ptsUs > $0 && ptsUs - $0 > Self.forgetUs }
+        // Two frames may always be in flight, so the pipeline overlaps at any frame rate.
+        if pending.count >= 2, let oldest = pending.first, ptsUs > oldest, ptsUs - oldest > Self.maxDelayUs {
+            return false
+        }
+        pending.append(ptsUs)
+        return true
+    }
+
+    func acknowledge(ptsUs: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        acking = true
+        pending.removeAll { $0 <= ptsUs }
+    }
+
+    /// New connection: the next PC may not send acknowledgements.
+    func reset() {
+        lock.lock()
+        defer { lock.unlock() }
+        pending = []
+        acking = false
     }
 }

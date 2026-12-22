@@ -100,6 +100,17 @@ final class WireTests: XCTestCase {
         XCTAssertEqual([UInt8](AnnexB.fromAVCC(avcc)), [0, 0, 0, 1, 0x41, 7, 0, 0, 0, 1, 0x06])
     }
 
+    func testFrameGate() {
+        let gate = FrameGate()
+        XCTAssertTrue(gate.admit(ptsUs: 0))
+        gate.acknowledge(ptsUs: 0)
+        XCTAssertTrue(gate.admit(ptsUs: 1_000_000))
+        XCTAssertTrue(gate.admit(ptsUs: 1_033_000))
+        XCTAssertFalse(gate.admit(ptsUs: 1_200_000))
+        gate.acknowledge(ptsUs: 1_033_000)
+        XCTAssertTrue(gate.admit(ptsUs: 1_233_000))
+    }
+
     func testBitrateTableMatchesWindows() {
         XCTAssertEqual(Double(Session.defaultBitrate(1920, 1080, 30)), 12000, accuracy: 100)
         XCTAssertEqual(Double(Session.defaultBitrate(3840, 2160, 30)), 40000, accuracy: 2500)

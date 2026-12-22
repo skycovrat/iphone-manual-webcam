@@ -31,6 +31,7 @@ uint8_t TypeOf(const Message& msg) {
                           [](const WifiPaired&) { return uint8_t(MsgType::WifiPaired); },
                           [](const CameraControls&) { return uint8_t(MsgType::CameraControls); },
                           [](const FocusPoint&) { return uint8_t(MsgType::FocusPoint); },
+                          [](const FrameAck&) { return uint8_t(MsgType::FrameAck); },
                           [](const Unknown& u) { return u.type; },
                       },
                       msg);
@@ -122,6 +123,7 @@ void WritePayload(ByteWriter& w, const Message& msg) {
                        w.U16(m.port);
                        w.Str(m.address);
                    },
+                   [&](const FrameAck& m) { w.U64(m.pts_us); },
                    [&](const Unknown&) {},
                },
                msg);
@@ -201,6 +203,9 @@ std::optional<Message> DecodePayload(uint8_t type, std::span<const uint8_t> payl
         out = m;
         break;
     }
+    case MsgType::FrameAck:
+        out = FrameAck{r.U64()};
+        break;
     case MsgType::FocusPoint:
         out = FocusPoint{r.U16(), r.U16()};
         break;
@@ -330,7 +335,7 @@ const char* TypeName(const Message& msg) {
     static constexpr const char* kNames[] = {
         "Hello",       "Caps",       "SetCamera", "SetFormat", "Start", "Stop",  "RequestKeyframe",
         "SetOptions", "SetQuality", "VideoConfig", "VideoFrame", "Heartbeat", "Status", "Error", "WifiPair",
-        "WifiPaired", "CameraControls", "FocusPoint", "Unknown"};
+        "WifiPaired", "CameraControls", "FocusPoint", "FrameAck", "Unknown"};
     return kNames[msg.index()];
 }
 

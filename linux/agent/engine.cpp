@@ -6,6 +6,7 @@
 #include <optional>
 #include <cstdlib>
 #include <format>
+#include <memory>
 
 #include "decoder.h"
 #include "tethercam/image.h"
@@ -534,6 +535,8 @@ void Engine::RunSession(Link& link) {
             } else if (auto vf = std::get_if<proto::VideoFrame>(&m)) {
                 ++window_frames;
                 window_bytes += vf->data.size();
+                // Sent when this block ends, however it ends: the phone paces itself on these.
+                const std::shared_ptr<void> ack(nullptr, [&, pts = vf->pts_us](void*) { send(proto::FrameAck{pts}); });
                 const int64_t lag = std::chrono::duration_cast<std::chrono::microseconds>(
                                         Clock::now().time_since_epoch()).count() - int64_t(vf->pts_us);
                 if (lag < lag_floor_us_) lag_floor_us_ = lag;

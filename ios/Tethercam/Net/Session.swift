@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreMedia
 import Foundation
 import UIKit
 
@@ -22,6 +23,7 @@ final class Session: @unchecked Sendable {
     private lazy var server = Server(queue: queue)
     private let encoder = H264Encoder()
     private var parser = StreamParser()
+    private let gate = FrameGate()
 
     // Requested by the host (or picked on the phone); the lens is remembered across launches.
     private static let cameraKey = "selectedCamera"
@@ -90,6 +92,9 @@ final class Session: @unchecked Sendable {
     init() {
         camera.onFrame = { [weak self] buffer in
             guard let self, self.encoding else { return }
+            let time = CMSampleBufferGetPresentationTimeStamp(buffer)
+            let ptsUs = time.isValid ? UInt64(max(0, CMTimeGetSeconds(time) * 1_000_000)) : 0
+            guard self.gate.admit(ptsUs: ptsUs) else { return }
             self.encoder.encode(buffer)
         }
         encoder.onOutput = { [weak self] out in self?.queue.async { self?.send(frame: out) } }
@@ -261,6 +266,7 @@ final class Session: @unchecked Sendable {
 
     private func connected() {
         parser = StreamParser()
+        gate.reset()
         configSent = false
         let device = UIDevice.current
         send(.hello(minVersion: Wire.version, maxVersion: Wire.version, role: .device,
@@ -301,6 +307,8 @@ final class Session: @unchecked Sendable {
                 send(.error(code: ErrorCode.unsupportedVersion.rawValue, message: "protocol version mismatch"))
                 server.disconnect()
             }
+        case let .frameAck(ptsUs):
+            gate.acknowledge(ptsUs: ptsUs)
         case let .setCamera(id):
             cameraId = id
             DispatchQueue.main.async { [weak self] in self?.onRemoteChange?(id, false) }
@@ -444,7 +452,8 @@ final class Session: @unchecked Sendable {
         // Backpressure: if more than ~250 ms of video is queued, drop until the next keyframe.
         let f = effectiveFormat()
         let budget = Int(Double(f.bitrateKbps) * 1000 / 8 * Self.backpressureSeconds)
-        if server.bytesInFlight > max(budget, 512 * 1024) {
+        // With acknowledgements the gate bounds the queue before encoding; nothing is dropped here.
+        if !gate.active, server.bytesInFlight > max(budget, 512 * 1024) {
             if !dropUntilKeyframe { encoder.requestKeyframe() }
             dropUntilKeyframe = true
             return

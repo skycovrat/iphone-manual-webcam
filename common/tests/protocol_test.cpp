@@ -49,6 +49,15 @@ Message DecodeOne(const std::vector<uint8_t>& frame) {
 
 TEST(Protocol, VectorsFileHasAllTypes) { EXPECT_EQ(LoadVectors().size(), 20u); }
 
+TEST(Protocol, FrameAckRoundTrip) {
+    StreamParser parser;
+    parser.Feed(Encode(FrameAck{123456789}));
+    Message out;
+    ASSERT_EQ(parser.Next(out), StreamParser::Result::Message);
+    ASSERT_TRUE(std::holds_alternative<FrameAck>(out));
+    EXPECT_EQ(std::get<FrameAck>(out).pts_us, 123456789u);
+}
+
 TEST(Protocol, CameraControlsRoundTrip) {
     CameraControls controls;
     controls.flags = 3; controls.flicker = 60; controls.blur_mode = 2;

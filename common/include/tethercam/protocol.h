@@ -34,6 +34,7 @@ enum class MsgType : uint8_t {
     FocusPoint = 0x18,
     VideoConfig = 0x20,
     VideoFrame = 0x21,
+    FrameAck = 0x22,  // host -> device
     Heartbeat = 0x30,
     Status = 0x31,
     WifiPair = 0x40,    // host -> device, over USB only
@@ -156,6 +157,11 @@ struct WifiPaired {
     std::string address;  // current Wi-Fi address, empty if unknown
 };
 
+// The host has finished with the frame that carried this PTS. The device uses it to bound the frames in flight.
+struct FrameAck {
+    uint64_t pts_us = 0;
+};
+
 // A message of a type this build doesn't know. Kept so callers can log and ignore it.
 struct Unknown {
     uint8_t type = 0;
@@ -175,7 +181,7 @@ struct FocusPoint { uint16_t x = 32768, y = 32768; };
 
 using Message = std::variant<Hello, Caps, SetCamera, SetFormat, Start, Stop, RequestKeyframe, SetOptions, SetQuality,
                              VideoConfig, VideoFrame, Heartbeat, Status, Error, WifiPair, WifiPaired,
-                             CameraControls, FocusPoint, Unknown>;
+                             CameraControls, FocusPoint, FrameAck, Unknown>;
 
 // Serializes a full frame (header + payload).
 std::vector<uint8_t> Encode(const Message& msg);

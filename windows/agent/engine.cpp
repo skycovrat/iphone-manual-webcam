@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
+#include <memory>
 
 #include "tethercam/image.h"
 #include "tethercam/log.h"
@@ -655,6 +656,8 @@ void Engine::RunSession(Link& link) {
             } else if (auto vf = std::get_if<proto::VideoFrame>(&m)) {
                 ++window_frames;
                 window_bytes += vf->data.size();
+                // Sent when this block ends, however it ends: the phone paces itself on these.
+                const std::shared_ptr<void> ack(nullptr, [&, pts = vf->pts_us](void*) { send(proto::FrameAck{pts}); });
                 if (!decoder_ready || !streaming) continue;
                 if (waiting_for_key && !vf->IsKeyframe()) continue;
                 waiting_for_key = false;

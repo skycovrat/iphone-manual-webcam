@@ -42,6 +42,7 @@ The payload follows the header directly.
 | 0x16 | `SetQuality` | both | Synchronize the saved capture-quality preference |
 | 0x20 | `VideoConfig` | device → host | Codec parameters (SPS/PPS) for the frames that follow |
 | 0x21 | `VideoFrame` | device → host | One encoded access unit |
+| 0x22 | `FrameAck` | host → device | `u64 pts_us` of a `VideoFrame` the host has finished with |
 | 0x30 | `Heartbeat` | both | Liveness, every 1 s |
 | 0x31 | `Status` | device → host | Thermal state, battery, actual bitrate |
 | 0x40 | `WifiPair` | host → device, USB only | Hand over the Wi-Fi pairing key (M11) |
@@ -144,6 +145,12 @@ rotation). The next frame after a `VideoConfig` is always a keyframe.
 | `height` | u16 | |
 | `fps` | u16 | Nominal frame rate |
 | `parameter_sets` | u32 length + bytes | Annex-B (`00 00 00 01` start codes): SPS + PPS (+ VPS for HEVC) |
+
+### 0x22 FrameAck
+
+The host sends one for every `VideoFrame`, after it has processed it. Once the device has seen the first
+one, it skips capture frames (before encoding) while unacknowledged frames are older than 150 ms.
+A device that never receives it behaves as before; older devices ignore it.
 
 ### 0x21 VideoFrame
 
