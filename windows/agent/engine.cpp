@@ -679,12 +679,14 @@ void Engine::RunSession(Link& link) {
                         last_preview_pts = vf->pts_us;
                         // Scale on the decoder GPU before downloading when possible. The preview
                         // must not force a full 4K readback for every decoded frame.
-                        // Keep at least a full-HD preview when the source permits it.
-                        // Larger windows can use the native 4K frame.
-                        uint32_t pw = std::min<uint32_t>(std::max<uint32_t>(1920, preview_width_.load()),
-                                                         f.display_width) & ~1u;
-                        uint32_t ph = f.display_width ?
-                            static_cast<uint32_t>(uint64_t(pw) * f.display_height / f.display_width) & ~1u : 0;
+                        // Cap the LONG side at 1920: a portrait 4K frame limited by width alone is still
+                        // 1920x3412, which took 45-120 ms per frame to scale and read back.
+                        const uint32_t long_side = std::max(f.display_width, f.display_height);
+                        const uint32_t limit = std::min<uint32_t>(1920, long_side);
+                        uint32_t pw = long_side ?
+                            static_cast<uint32_t>(uint64_t(f.display_width) * limit / long_side) & ~1u : 0;
+                        uint32_t ph = long_side ?
+                            static_cast<uint32_t>(uint64_t(f.display_height) * limit / long_side) & ~1u : 0;
                         auto store_preview = [&](const image::Nv12View& v) {
                             if (!v.y || !pw || !ph) return false;
                             std::lock_guard lock(preview_mu_);
