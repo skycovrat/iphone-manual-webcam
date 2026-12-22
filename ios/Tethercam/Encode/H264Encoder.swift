@@ -173,7 +173,9 @@ final class H264Encoder: @unchecked Sendable {
                              value: lowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         if !lowLatency {
-            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+            // One frame of delay lets the hardware encoder overlap consecutive frames (0 makes it work one
+            // frame at a time, which can cap 4K60 below real time on older chips).
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
         }
         width = w
         height = h

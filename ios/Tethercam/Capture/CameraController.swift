@@ -50,7 +50,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     // LiDAR depth bokeh (prototype). depthWanted / depthActive are guarded by blurLock.
     private let depthOutput = AVCaptureDepthDataOutput()
-    private var depthSynchronizer: AVCaptureDataOutputSynchronizer?
+    private let depthQueue = DispatchQueue(label: "tethercam.depth", qos: .userInteractive)
     private let depthBokeh = DepthBokeh()
     private var depthWanted = false
     private var depthActive = false
@@ -432,15 +432,13 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             guard session.canAddOutput(output) else { return false }
             session.addOutput(output)
         }
-        // Release the old synchronizer before changing its outputs.
-        depthSynchronizer?.setDelegate(nil, queue: nil)
-        depthSynchronizer = nil
         // The depth output exists only while the LiDAR camera is in use.
         var depthOn = false
         if depthFormat != nil {
             if !session.outputs.contains(depthOutput) {
                 depthOutput.isFilteringEnabled = true
                 depthOutput.alwaysDiscardsLateDepthData = true
+                depthOutput.setDelegate(self, callbackQueue: depthQueue)
                 if session.canAddOutput(depthOutput) { session.addOutput(depthOutput) }
             }
             depthOn = session.outputs.contains(depthOutput)
@@ -462,24 +460,6 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         blurLock.lock()
         depthActive = depthOn
         blurLock.unlock()
-        if depthOn {
-            // Keep depth in sensor coordinates. DepthBokeh maps it into the
-            // rotated and mirrored video coordinates.
-            if let connection = depthOutput.connection(with: .depthData) {
-                if connection.isVideoMirroringSupported {
-                    connection.automaticallyAdjustsVideoMirroring = false
-                    connection.isVideoMirrored = false
-                }
-                if #available(iOS 17.0, *), connection.isVideoRotationAngleSupported(0) {
-                    connection.videoRotationAngle = 0
-                }
-            }
-            let synchronizer = AVCaptureDataOutputSynchronizer(dataOutputs: [output, depthOutput])
-            synchronizer.setDelegate(self, queue: videoQueue)
-            depthSynchronizer = synchronizer
-        } else {
-            output.setSampleBufferDelegate(self, queue: videoQueue)
-        }
         frameRate = fps
         applyManualSettings(to: device)
         applyConnectionOptions()
@@ -571,11 +551,15 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         let adjusting = (connection.inputPorts.first?.input as? AVCaptureDeviceInput)?.device.isAdjustingFocus ?? false
         var frame = sampleBuffer
         if enabled {
-            if depthOn, let deep = depthBokeh.process(sampleBuffer, radius: radius,
-                focusPoint: automatic ? nil : imagePoint, angle: Int(angle.rounded()) % 360, mirrored: mirrored) {
-                frame = deep
+            if depthOn {
+                // The LiDAR mode never mixes with the segmentation blur: while there is no depth map
+                // yet the frame goes out untouched.
+                if let deep = depthBokeh.process(sampleBuffer, radius: radius, feather: feather,
+                    focusPoint: automatic ? nil : imagePoint, angle: Int(angle.rounded()) % 360, mirrored: mirrored) {
+                    frame = deep
+                }
             } else {
-                // No LiDAR (or no depth yet): segmentation blur as before.
+                // No LiDAR: segmentation blur as before.
                 frame = blurProcessor.process(sampleBuffer, radius: radius, feather: feather,
                     objectPoint: mode == 2 ? imagePoint : nil, automatic: automatic,
                     focusAdjusting: adjusting,
@@ -587,18 +571,9 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     }
 }
 
-extension CameraController: AVCaptureDataOutputSynchronizerDelegate {
-    func dataOutputSynchronizer(_ synchronizer: AVCaptureDataOutputSynchronizer,
-                                didOutput collection: AVCaptureSynchronizedDataCollection) {
-        guard let video = collection.synchronizedData(for: output) as? AVCaptureSynchronizedSampleBufferData,
-              !video.sampleBufferWasDropped,
-              let connection = output.connection(with: .video) else { return }
-        if let depth = collection.synchronizedData(for: depthOutput) as? AVCaptureSynchronizedDepthData,
-           !depth.depthDataWasDropped {
-            depthBokeh.update(depth.depthData)
-        } else {
-            depthBokeh.invalidateDepth()
-        }
-        captureOutput(output, didOutput: video.sampleBuffer, from: connection)
+extension CameraController: AVCaptureDepthDataOutputDelegate {
+    func depthDataOutput(_ output: AVCaptureDepthDataOutput, didOutput depthData: AVDepthData,
+                         timestamp: CMTime, connection: AVCaptureConnection) {
+        depthBokeh.update(depthData)
     }
 }
