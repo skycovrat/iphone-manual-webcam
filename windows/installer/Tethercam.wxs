@@ -69,10 +69,24 @@
     <CustomAction Id="StopAgent" Directory="INSTALLFOLDER"
                   ExeCommand="&quot;[System64Folder]taskkill.exe&quot; /F /IM tethercam-agent.exe"
                   Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- Disable process power throttling for the installed agent only. Restore the default
+         on uninstall or if installation rolls back. -->
+    <CustomAction Id="DisablePowerThrottling" Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]powercfg.exe&quot; /powerthrottling disable /path &quot;[#AgentExe]&quot;"
+                  Execute="deferred" Impersonate="no" Return="check" />
+    <CustomAction Id="RollbackPowerThrottling" Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]powercfg.exe&quot; /powerthrottling reset /path &quot;[#AgentExe]&quot;"
+                  Execute="rollback" Impersonate="no" Return="ignore" />
+    <CustomAction Id="ResetPowerThrottling" Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]powercfg.exe&quot; /powerthrottling reset /path &quot;[#AgentExe]&quot;"
+                  Execute="deferred" Impersonate="no" Return="ignore" />
     <InstallExecuteSequence>
-      <Custom Action="StopAgent" Before="UnregisterCamera" Condition="Installed" />
+      <Custom Action="StopAgent" Before="ResetPowerThrottling" Condition="Installed" />
+      <Custom Action="ResetPowerThrottling" Before="UnregisterCamera" Condition="Installed AND REMOVE=&quot;ALL&quot;" />
       <Custom Action="UnregisterCamera" Before="RemoveFiles" Condition="Installed AND REMOVE=&quot;ALL&quot;" />
       <Custom Action="RegisterCamera" After="InstallFiles" Condition="NOT REMOVE" />
+      <Custom Action="RollbackPowerThrottling" After="RegisterCamera" Condition="NOT Installed AND NOT REMOVE" />
+      <Custom Action="DisablePowerThrottling" After="RollbackPowerThrottling" Condition="NOT Installed AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>
