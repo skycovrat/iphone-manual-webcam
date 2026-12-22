@@ -64,6 +64,8 @@ final class Session: @unchecked Sendable {
     private var captureGeneration = 0
     private var lastParameterSets = Data()
     private var dropUntilKeyframe = false
+    private var lastKeyframeBytes = 0
+    private var lastRecoveryRequest: TimeInterval = 0
     private var heartbeatTimer: DispatchSourceTimer?
     private var windowStart = Date()
     private var windowBytes = 0
@@ -441,15 +443,28 @@ final class Session: @unchecked Sendable {
 
     private func send(frame out: H264Encoder.Output) {
         guard streaming, !paused, server.isConnected else { return }
-        // Backpressure: if more than ~250 ms of video is queued, drop until the next keyframe.
+        // Backpressure: if too much video is queued, drop until the next keyframe.
+        // A keyframe is several times bigger than a normal frame (at 4K about a megabyte), so the
+        // limit must leave room for one. Otherwise each keyframe makes the following frames, and then
+        // the next keyframe, get dropped, and the picture freezes until the next scheduled keyframe.
         let f = effectiveFormat()
+        if out.keyframe { lastKeyframeBytes = out.annexB.count }
         let budget = Int(Double(f.bitrateKbps) * 1000 / 8 * Self.backpressureSeconds)
-        if server.bytesInFlight > max(budget, 512 * 1024) {
+        if server.bytesInFlight > max(budget, 512 * 1024, lastKeyframeBytes * 3) {
             if !dropUntilKeyframe { encoder.requestKeyframe() }
             dropUntilKeyframe = true
             return
         }
-        if dropUntilKeyframe && !out.keyframe { return }
+        if dropUntilKeyframe && !out.keyframe {
+            // The queue has drained: ask for a keyframe again (at most 4 times per second)
+            // instead of waiting for the next scheduled one, which can be a second away at 4K.
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastRecoveryRequest > 0.25 {
+                lastRecoveryRequest = now
+                encoder.requestKeyframe()
+            }
+            return
+        }
         dropUntilKeyframe = false
 
         if out.keyframe, let ps = out.parameterSets, !ps.isEmpty, !configSent || ps != lastParameterSets {
