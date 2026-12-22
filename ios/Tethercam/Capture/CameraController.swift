@@ -20,6 +20,8 @@ struct CameraControls: Equatable, Sendable {
     var feather: Float = 3
     /// Blur by LiDAR distance instead of segmentation (needs blurMode != 0). Phone only: not sent to the PC.
     var lidarDepth = false
+    /// LiDAR mode: how far the blur reaches into the subject, % of the frame's short side. Phone only.
+    var edgeInset: Float = 1.5
 }
 
 /// Owns the AVCaptureSession: lens discovery, capabilities, format selection, and frame delivery
@@ -40,6 +42,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var blurEnabled = false
     private var blurRadius: Float = 12
     private var blurFeather: Float = 3
+    private var blurInset: Float = 1.5
     private var blurMode: UInt8 = 0
     private var focusPoint = CGPoint(x: 0.5, y: 0.5)
     private var automaticObjectFocus = true
@@ -61,7 +64,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     }
     static var hasLiDAR: Bool { lidarDevice != nil }
 
-    func setBackgroundBlur(enabled: Bool, radius: Float, feather: Float, mode: UInt8 = 1, depth: Bool = false) {
+    func setBackgroundBlur(enabled: Bool, radius: Float, feather: Float, mode: UInt8 = 1, depth: Bool = false, inset: Float = 1.5) {
         blurLock.lock()
         let reset = !enabled || blurMode != mode
         let startAutomatic = enabled && mode == 2 && blurMode != 2
@@ -70,6 +73,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         blurEnabled = enabled
         blurRadius = radius
         blurFeather = feather
+        blurInset = inset
         blurMode = mode
         depthWanted = wantsDepth
         blurLock.unlock()
@@ -535,7 +539,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         blurLock.lock()
-        let enabled = blurEnabled, radius = blurRadius, feather = blurFeather
+        let enabled = blurEnabled, radius = blurRadius, feather = blurFeather, inset = blurInset
         let mode = blurMode, point = focusPoint, angle = outputAngle, mirrored = outputMirrored
         let automatic = automaticObjectFocus
         let depthOn = depthActive
@@ -554,7 +558,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             if depthOn {
                 // The LiDAR mode never mixes with the segmentation blur: while there is no depth map
                 // yet the frame goes out untouched.
-                if let deep = depthBokeh.process(sampleBuffer, radius: radius, feather: feather,
+                if let deep = depthBokeh.process(sampleBuffer, radius: radius, feather: feather, inset: inset,
                     focusPoint: automatic ? nil : imagePoint, angle: Int(angle.rounded()) % 360, mirrored: mirrored) {
                     frame = deep
                 }

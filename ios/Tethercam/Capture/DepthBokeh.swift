@@ -8,8 +8,11 @@ import CoreImage
 /// smoothly, so a change of subject looks like a rack focus. The depth map arrives with the video
 /// frame, so the mask has no segmentation delay and leaves no trails.
 ///
-/// Stability: the blur map is smoothed over time (blur appears slowly, goes away quickly), and the
-/// last map is kept for a moment if depth is briefly missing, so the picture does not flicker.
+/// Edges: the blur reaches a little INTO the subject (`inset`) with a soft edge (`feather`), so no
+/// sharp fringe of background is left around it.
+///
+/// Stability: the blur map is smoothed over time, and the last map is kept for a moment if depth is
+/// briefly missing, so the picture does not flicker.
 ///
 /// Known limits: the depth map is small, so edges are soft; the blur is a three-level blend
 /// (sharp, medium, strong); only the back wide camera has LiDAR.
@@ -17,10 +20,6 @@ final class DepthBokeh {
     /// true: send the blur map (white = blurred) instead of the picture. Use it to check that the
     /// map lines up with the video.
     static let debugShowMap = false
-
-    /// Width of the sharp-to-blurred transition as a share of the frame height, per unit of the
-    /// "Мягкость перехода" slider: slider 3 (default) = 12 %.
-    static let transitionPerFeatherUnit = 0.04
 
     private let context = CIContext(options: [.cacheIntermediates: false])
     private let lock = NSLock()
@@ -82,7 +81,7 @@ final class DepthBokeh {
     /// Returns nil when there is no usable map yet; the caller then sends the frame untouched.
     /// `focusPoint` is in delivered-image coordinates (0...1, top-left origin), nil = automatic.
     /// `angle` and `mirrored` are the rotation and mirroring applied to the delivered video.
-    func process(_ sample: CMSampleBuffer, radius: Float, feather: Float, focusPoint: CGPoint?,
+    func process(_ sample: CMSampleBuffer, radius: Float, feather: Float, inset: Float, focusPoint: CGPoint?,
                  angle: Int, mirrored: Bool) -> CMSampleBuffer? {
         guard let source = CMSampleBufferGetImageBuffer(sample) else { return nil }
         let width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source)
@@ -92,19 +91,22 @@ final class DepthBokeh {
         lastTime = now
 
         // Newest depth if there is one; otherwise the last map stays in use for up to a second.
-        refreshMap(width: width, height: height, now: now, dt: dt, feather: feather,
+        refreshMap(width: width, height: height, now: now, dt: dt,
                    focusPoint: focusPoint, angle: angle, mirrored: mirrored)
         guard let mapBuffer = currentMap, now - mapTime < 1.0 else { return nil }
         let gw = CVPixelBufferGetWidth(mapBuffer), gh = CVPixelBufferGetHeight(mapBuffer)
 
         let image = CIImage(cvPixelBuffer: source)
         let extent = image.extent
-        // Soften the coarse map before enlarging it (this is the transition width), then stretch it.
-        let transitionCells = max(0.01, Self.transitionPerFeatherUnit * Double(feather)) * Double(gh)
-        let sigma = max(0.5, transitionCells / 4)
+        // Softness of the edge, and how far the blur reaches into the subject. Both in map cells.
+        let short = Double(min(gw, gh))
+        let sigma = (0.003 + 0.0025 * Double(feather)) * short
+        let reach = Double(inset) / 100 * short + 0.7 * sigma
         let small = CIImage(cvPixelBuffer: mapBuffer, options: [.colorSpace: NSNull()])
+        // Grow the blurred (bright) areas into the sharp ones, soften the edge, then stretch the map.
         let smooth = small.clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: sigma])
+            .applyingFilter("CIMorphologyMaximum", parameters: [kCIInputRadiusKey: reach])
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(0.5, sigma)])
             .cropped(to: small.extent)
         let map = smooth.transformed(by: CGAffineTransform(scaleX: extent.width / CGFloat(gw),
                                                           y: extent.height / CGFloat(gh))).cropped(to: extent)
@@ -154,7 +156,7 @@ final class DepthBokeh {
 
     /// Builds the blur map from the newest depth frame into `currentMap`. Leaves it alone if depth is
     /// missing or older than half a second.
-    private func refreshMap(width: Int, height: Int, now: TimeInterval, dt: TimeInterval, feather: Float,
+    private func refreshMap(width: Int, height: Int, now: TimeInterval, dt: TimeInterval,
                             focusPoint: CGPoint?, angle: Int, mirrored: Bool) {
         lock.lock()
         let z = depth, dw = depthWidth, dh = depthHeight, depthAge = now - depthTime
@@ -164,7 +166,7 @@ final class DepthBokeh {
         // Depth sampled on a coarse grid laid over the delivered image. The depth map is in the
         // sensor's orientation, so each cell is mapped back through the video's rotation/mirroring
         // (the inverse of the focus-point conversion in CameraController).
-        let gw = max(16, width / 8), gh = max(16, height / 8)
+        let gw = max(16, width / 6), gh = max(16, height / 6)
         var grid = [Float](repeating: 0, count: gw * gh)
         for gy in 0..<gh {
             let v = (CGFloat(gy) + 0.5) / CGFloat(gh)
@@ -226,18 +228,13 @@ final class DepthBokeh {
             let inverse: Float = Self.isValid(d) ? 1 / d : 0  // no reading: treat as far away
             raw[i] = min(1, max(0, (abs(inverse - focusInverse) - dead) / span))
         }
-        // Keep the subject crisp: grow the sharp area outwards by a quarter of the transition,
-        // the rest of the transition is the blur of the map when it is drawn.
-        let transitionCells = max(0.01, Self.transitionPerFeatherUnit * Double(feather)) * Double(gh)
-        erode(&raw, width: gw, height: gh, radius: Int((transitionCells * 0.25).rounded()))
-
-        // Over time: blur appears slowly, goes away fast (a subject that moves must be sharp at once).
+        // Over time: average out depth noise, quickly enough not to trail behind a moving subject.
         if smoothed.count != raw.count {
             smoothed = raw
         } else {
-            let slow = Float(1 - exp(-dt / 0.10)), fast = Float(1 - exp(-dt / 0.05))
+            let step = Float(1 - exp(-dt / 0.05))
             for i in 0..<raw.count {
-                smoothed[i] += (raw[i] - smoothed[i]) * (raw[i] > smoothed[i] ? slow : fast)
+                smoothed[i] += (raw[i] - smoothed[i]) * step
             }
         }
 
@@ -277,26 +274,6 @@ final class DepthBokeh {
         mapIndex = next
         currentMap = mapBuffer
         mapTime = now
-    }
-
-    /// Minimum filter (grows the sharp, dark areas of the map) with a square window.
-    private func erode(_ a: inout [Float], width: Int, height: Int, radius: Int) {
-        guard radius > 0 else { return }
-        var tmp = a
-        for y in 0..<height {
-            for x in 0..<width {
-                var m = Float.greatestFiniteMagnitude
-                for k in max(0, x - radius)...min(width - 1, x + radius) { m = min(m, a[y * width + k]) }
-                tmp[y * width + x] = m
-            }
-        }
-        for y in 0..<height {
-            for x in 0..<width {
-                var m = Float.greatestFiniteMagnitude
-                for k in max(0, y - radius)...min(height - 1, y + radius) { m = min(m, tmp[k * width + x]) }
-                a[y * width + x] = m
-            }
-        }
     }
 
     /// Gaussian blur computed at half size (a strong blur does not need the detail), enlarged back.

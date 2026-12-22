@@ -22,20 +22,6 @@ final class H264Encoder: @unchecked Sendable {
     private var bitrateKbps: Int = 12000
     private var forceKeyframe = true
     private let lock = NSLock()
-
-    // Frames handed to the encoder and not yet returned. If the encoder is slower than the camera,
-    // frames pile up inside it and every one of them adds a frame of delay, so a new frame is simply
-    // skipped while too many are still inside. Guarded by `flightLock` (never held while calling into
-    // VideoToolbox: the output callback takes it, and `invalidate()` waits for the callbacks).
-    private let flightLock = NSLock()
-    private var inFlight = 0
-    private var maxInFlight = 2
-    private var flightGeneration = 0
-    private var skipWindowStart: TimeInterval = 0
-    private var skippedInWindow = 0
-    private var lowLatencyAtLargeSize = false
-    private var pipelinedAtLargeSize = false
-    private var rebuildRequested = false
     var onOutput: ((Output) -> Void)?
     var onError: ((OSStatus) -> Void)?
 
@@ -72,19 +58,9 @@ final class H264Encoder: @unchecked Sendable {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let w = Int32(CVPixelBufferGetWidth(pixelBuffer))
         let h = Int32(CVPixelBufferGetHeight(pixelBuffer))
-        // Skip the frame before anything else is consumed (a pending keyframe request stays pending).
-        flightLock.lock()
-        if inFlight >= maxInFlight {
-            noteSkippedFrame()
-            flightLock.unlock()
-            return
-        }
-        let rebuild = rebuildRequested
-        rebuildRequested = false
-        flightLock.unlock()
         lock.lock()
         let pixelType = CVPixelBufferGetPixelFormatType(pixelBuffer)
-        if session == nil || rebuild || w != width || h != height || pixelType != pixelFormat {
+        if session == nil || w != width || h != height || pixelType != pixelFormat {
             lock.unlock()
             invalidate()
             lock.lock()
@@ -102,58 +78,27 @@ final class H264Encoder: @unchecked Sendable {
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let props: CFDictionary? = key ? ([kVTEncodeFrameOptionKey_ForceKeyFrame: true] as [CFString: Any]) as CFDictionary : nil
-        flightLock.lock()
-        inFlight += 1
-        let generation = flightGeneration
-        flightLock.unlock()
         let status = VTCompressionSessionEncodeFrame(
             s, imageBuffer: pixelBuffer, presentationTimeStamp: pts, duration: .invalid,
             frameProperties: props, infoFlagsOut: nil
         ) { [weak self] status, _, buffer in
             guard let self else { return }
-            self.finishFlight(generation)
             guard status == noErr, let buffer else {
                 self.onError?(status)
                 return
             }
             self.handle(buffer)
         }
-        if status != noErr {
-            finishFlight(generation)
-            onError?(status)
-        }
-    }
-
-    private func finishFlight(_ generation: Int) {
-        flightLock.lock()
-        if generation == flightGeneration { inFlight = max(0, inFlight - 1) }
-        flightLock.unlock()
-    }
-
-    /// Call with `flightLock` held. If a low-latency session at 4K keeps skipping frames (10 within
-    /// 2 s), it cannot keep up on this phone: rebuild it with the pipelined encoder instead.
-    private func noteSkippedFrame() {
-        let now = ProcessInfo.processInfo.systemUptime
-        if now - skipWindowStart > 2 { skipWindowStart = now; skippedInWindow = 0 }
-        skippedInWindow += 1
-        if skippedInWindow >= 10, lowLatencyAtLargeSize {
-            pipelinedAtLargeSize = true
-            lowLatencyAtLargeSize = false
-            rebuildRequested = true
-        }
+        if status != noErr { onError?(status) }
     }
 
     /// Low-latency rate control removes the encoder's pipelining. Up to 1440p that costs nothing, but at
     /// 4K60 it capped real devices at ~42 fps (iPhone 15 Pro Max, docs/perf.md), so above 1440p use the
-    /// normal real-time encoder (still no B-frames, at most one frame of delay). 4K30 starts in low-latency
-    /// mode and switches to the pipelined encoder by itself if the phone cannot keep up (see noteSkippedFrame).
+    /// normal real-time encoder (still no B-frames, at most one frame of delay).
     static let lowLatencyMaxPixels = Int32(2560 * 1440)
 
     private func createSession(width w: Int32, height h: Int32) -> Bool {
-        flightLock.lock()
-        let pipelined = pipelinedAtLargeSize
-        flightLock.unlock()
-        let lowLatency = w * h <= Self.lowLatencyMaxPixels || (fps <= 30 && !pipelined)
+        let lowLatency = w * h <= Self.lowLatencyMaxPixels || fps <= 30
         let spec: [CFString: Any] = lowLatency ? [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] : [:]
         var s: VTCompressionSession?
         var status = VTCompressionSessionCreate(
@@ -173,9 +118,7 @@ final class H264Encoder: @unchecked Sendable {
                              value: lowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         if !lowLatency {
-            // One frame of delay lets the hardware encoder overlap consecutive frames (0 makes it work one
-            // frame at a time, which can cap 4K60 below real time on older chips).
-            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 1))
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
         }
         width = w
         height = h
@@ -183,13 +126,6 @@ final class H264Encoder: @unchecked Sendable {
         VTCompressionSessionPrepareToEncodeFrames(s)
         session = s
         forceKeyframe = true
-        flightLock.lock()
-        flightGeneration += 1
-        inFlight = 0
-        maxInFlight = lowLatency ? 2 : 3
-        lowLatencyAtLargeSize = lowLatency && w * h > Self.lowLatencyMaxPixels
-        skippedInWindow = 0
-        flightLock.unlock()
         return true
     }
 

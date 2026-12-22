@@ -84,6 +84,8 @@ struct ContentView: View {
                     if CameraController.hasLiDAR {
                         Toggle("Глубина LiDAR (боке по расстоянию)", isOn: $model.controls.lidarDepth)
                         if model.controls.lidarDepth {
+                            Text(String(format: "Заход блюра на объект: %.1f%%", model.controls.edgeInset))
+                            Slider(value: $model.controls.edgeInset, in: 0...4)
                             Text("Только Back Wide, до 1080p. Фокус по центру, касание выбирает расстояние.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
