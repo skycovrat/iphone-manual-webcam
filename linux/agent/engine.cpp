@@ -9,6 +9,7 @@
 #include <memory>
 
 #include "decoder.h"
+#include "tethercam/annexb.h"
 #include "tethercam/image.h"
 #include "tethercam/log.h"
 #include "tethercam/usbmux.h"
@@ -526,7 +527,8 @@ void Engine::RunSession(Link& link) {
                 streaming = false;
                 Notify();
             } else if (auto vc = std::get_if<proto::VideoConfig>(&m)) {
-                parameter_sets = vc->parameter_sets;
+                // Without this the decoder can sit on several frames at 4K, adding that much delay.
+                parameter_sets = annexb::DisableReordering(vc->parameter_sets);
                 decoder_ready = decoder.Init(opt_.prefer_hardware_decode);
                 waiting_for_key = true;
                 paused_on_phone = false;

@@ -2,6 +2,12 @@
 
 Record every measurement with the date, build, hardware and method. Newest first.
 
+## 2026-12-23: Windows H.264 decoder holds 5 frames at 4K (same setup, next build)
+
+The agent log's "decoder holds" count was 5 at 3840x2160 and 0 at 1920x1080, i.e. about 170 ms of extra
+delay at 30 fps. 4K30 with the normal real-time encoder delivered 29-30 fps (22 before). The host now
+rewrites the SPS to declare no frame reordering (`annexb::DisableReordering`); not yet re-measured.
+
 ## 2026-12-23: 4K on an iPhone 13 Pro (RTX 3060 Laptop, USB, app 0.1.0 of rework/4k-flow-control)
 
 From the agent log, portrait 2160x3840, preview open, no virtual camera consumer, GPU scaling working.

@@ -110,3 +110,17 @@ TEST(Image, BgraWhiteAndBlack) {
     EXPECT_NEAR(f.UV()[0], 128, 1);
     EXPECT_NEAR(f.UV()[1], 128, 1);
 }
+
+// SPS of a 4K level 5.1 High stream without VUI; the expected output was checked with FFmpeg (the
+// decoder's reorder delay drops from 5 frames to 0 and the pictures are unchanged).
+TEST(AnnexB, DisableReorderingAddsTheRestriction) {
+    const std::vector<uint8_t> in = {0, 0, 0, 1, 0x67, 0x64, 0x00, 0x33, 0xac, 0xb4, 0x01, 0xe0, 0x02, 0x1f, 0x20};
+    const std::vector<uint8_t> want = {0, 0, 0, 1, 0x67, 0x64, 0x00, 0x33, 0xac, 0xb4, 0x01, 0xe0, 0x02, 0x1f, 0x40, 0x36, 0x82, 0x21, 0x1a, 0x80};
+    EXPECT_EQ(tethercam::annexb::DisableReordering(in), want);
+    EXPECT_EQ(tethercam::annexb::DisableReordering(want), want);
+}
+
+TEST(AnnexB, DisableReorderingKeepsWhatItCannotParse) {
+    const std::vector<uint8_t> broken_sps_and_pps = {0, 0, 0, 1, 0x67, 0x64, 0, 0, 0, 1, 0x68, 0xee, 0x3c, 0x80};
+    EXPECT_EQ(tethercam::annexb::DisableReordering(broken_sps_and_pps), broken_sps_and_pps);
+}

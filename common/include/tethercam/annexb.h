@@ -20,6 +20,12 @@ bool HasIdr(std::span<const uint8_t> au);
 // Collects SPS and PPS NALs (with 4-byte start codes). Empty if none.
 std::vector<uint8_t> ExtractParameterSets(std::span<const uint8_t> au);
 
+// Rewrites each SPS so that it declares "no frame reordering" (VUI bitstream_restriction with
+// max_num_reorder_frames = 0). Without it a decoder may hold back a whole picture buffer (5 frames at
+// 4K) before the first output. Only valid for streams without B-frames, which is what the iPhone sends.
+// An SPS that cannot be parsed, and every other NAL, is passed through unchanged.
+std::vector<uint8_t> DisableReordering(std::span<const uint8_t> parameter_sets);
+
 // Removes SPS/PPS NALs, keeping everything else (with 4-byte start codes).
 std::vector<uint8_t> StripParameterSets(std::span<const uint8_t> au);
 

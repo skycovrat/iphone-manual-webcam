@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 
+#include "tethercam/annexb.h"
 #include "tethercam/image.h"
 #include "tethercam/log.h"
 #include "tethercam/media.h"
@@ -642,7 +643,8 @@ void Engine::RunSession(Link& link) {
                     log::Warn("ignoring incomplete video configuration");
                     continue;
                 }
-                parameter_sets = vc->parameter_sets;
+                // Without this the decoder can sit on several frames at 4K, adding that much delay.
+                parameter_sets = annexb::DisableReordering(vc->parameter_sets);
                 if (!decoder_ready || decoder_width != vc->width || decoder_height != vc->height ||
                     decoder_fps != vc->fps) {
                     decoder_ready = decoder.Init(vc->width, vc->height, vc->fps, opt_.prefer_hardware_decode);
