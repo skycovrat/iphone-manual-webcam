@@ -6,7 +6,10 @@ Record every measurement with the date, build, hardware and method. Newest first
 
 The agent log's "decoder holds" count was 5 at 3840x2160 and 0 at 1920x1080, i.e. about 170 ms of extra
 delay at 30 fps. 4K30 with the normal real-time encoder delivered 29-30 fps (22 before). The host now
-rewrites the SPS to declare no frame reordering (`annexb::DisableReordering`); not yet re-measured.
+rewrites the SPS to declare no frame reordering (`annexb::DisableReordering`).
+
+Re-measured the same day: "decoder holds 0 frames" in 4K30 and 4K60. 4K30 29-30 fps, 4K60 40-47 fps; frame lag
+averages 50-58 ms above the best seen in both (not yet attributed to phone or cable).
 
 ## 2026-12-23: 4K on an iPhone 13 Pro (RTX 3060 Laptop, USB, app 0.1.0 of rework/4k-flow-control)
 
