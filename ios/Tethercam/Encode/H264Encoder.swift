@@ -93,12 +93,12 @@ final class H264Encoder: @unchecked Sendable {
     }
 
     /// Low-latency rate control removes the encoder's pipelining. Up to 1440p that costs nothing, but at
-    /// 4K60 it capped real devices at ~42 fps (iPhone 15 Pro Max, docs/perf.md), so above 1440p use the
-    /// normal real-time encoder (still no B-frames, at most one frame of delay).
+    /// 4K it caps the frame rate below real time (~42 fps on an iPhone 15 Pro Max, ~22 fps on a 13 Pro,
+    /// docs/perf.md), so above 1440p use the normal real-time encoder (no B-frames) at any frame rate.
     static let lowLatencyMaxPixels = Int32(2560 * 1440)
 
     private func createSession(width w: Int32, height h: Int32) -> Bool {
-        let lowLatency = w * h <= Self.lowLatencyMaxPixels || fps <= 30
+        let lowLatency = w * h <= Self.lowLatencyMaxPixels
         let spec: [CFString: Any] = lowLatency ? [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] : [:]
         var s: VTCompressionSession?
         var status = VTCompressionSessionCreate(

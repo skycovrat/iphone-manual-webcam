@@ -2,6 +2,17 @@
 
 Record every measurement with the date, build, hardware and method. Newest first.
 
+## 2026-12-23: 4K on an iPhone 13 Pro (RTX 3060 Laptop, USB, app 0.1.0 of rework/4k-flow-control)
+
+From the agent log, portrait 2160x3840, preview open, no virtual camera consumer, GPU scaling working.
+
+| Mode | Delivered | PC time per frame |
+|---|---|---|
+| 4K30 (low-latency rate control) | falls from ~30 to ~22 fps | 14-29 ms |
+| 4K60 (normal real-time encoder) | 42-49 fps | 10-21 ms, nearly all preview |
+
+4K30 slower than 4K60 on the same PC and cable points at the phone's low-latency encoder mode.
+
 ## 2026-10-19: First Wi-Fi run, Linux host (app 0.1.15, agent 0.1.16 dev)
 
 **Setup:** iPhone 15 Pro Max, front camera, 1080p60 requested (20.4 Mbps), on 5 GHz Wi-Fi; the PC is on

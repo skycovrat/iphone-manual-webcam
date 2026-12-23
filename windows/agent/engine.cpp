@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <format>
+#include <limits>
 #include <memory>
 
 #include "tethercam/image.h"
@@ -486,6 +487,11 @@ void Engine::RunSession(Link& link) {
     uint64_t output_frames = 0;
     std::optional<uint64_t> last_preview_pts, last_output_pts;
     auto decode_stats_start = Clock::now();
+    // Latency diagnostics. Lag is arrival time minus the phone's capture time: the two clocks differ by a
+    // fixed offset, so only the excess over the lowest value seen means anything (queueing before this PC).
+    int64_t lag_floor = std::numeric_limits<int64_t>::max();
+    int64_t lag_sum = 0, lag_max = 0, lag_count = 0;
+    int64_t decoder_held = 0;  // access units fed to the decoder that have not come out yet
     image::Nv12Frame scaled;
 
     bool have_caps = false;
@@ -643,6 +649,7 @@ void Engine::RunSession(Link& link) {
                     decoder_width = vc->width;
                     decoder_height = vc->height;
                     decoder_fps = vc->fps;
+                    decoder_held = 0;
                     if (decoder_ready && decoder.Device() && scaler.Init(decoder.Device()))
                         log::Info("GPU scaling available");
                     if (decoder_ready && decoder.Device()) preview_scaler.Init(decoder.Device());
@@ -656,6 +663,12 @@ void Engine::RunSession(Link& link) {
             } else if (auto vf = std::get_if<proto::VideoFrame>(&m)) {
                 ++window_frames;
                 window_bytes += vf->data.size();
+                const int64_t lag = std::chrono::duration_cast<std::chrono::microseconds>(
+                                        Clock::now().time_since_epoch()).count() - int64_t(vf->pts_us);
+                lag_floor = std::min(lag_floor, lag);
+                lag_sum += lag;
+                lag_max = std::max(lag_max, lag - lag_floor);
+                ++lag_count;
                 // Sent when this block ends, however it ends: the phone paces itself on these.
                 const std::shared_ptr<void> ack(nullptr, [&, pts = vf->pts_us](void*) { send(proto::FrameAck{pts}); });
                 if (!decoder_ready || !streaming) continue;
@@ -669,13 +682,18 @@ void Engine::RunSession(Link& link) {
                     input = au;
                 }
                 const auto decode_start = Clock::now();
+                ++decoder_held;
                 const bool ok = decoder.Decode(input, int64_t(vf->pts_us * 10), [&](const media::DecodedFrame& f, int64_t) {
                     ++decoded_frames;
+                    --decoder_held;
                     const auto due = [&](const std::optional<uint64_t>& last, uint64_t interval) {
                         return !last || vf->pts_us < *last || vf->pts_us - *last + 1000 >= interval;
                     };
                     const auto preview_start = Clock::now();
-                    if (preview_active_ && due(last_preview_pts, 16666)) {
+                    // Above 1080p the preview runs at 30 fps: at 60 its readback alone limits the frame rate.
+                    const uint64_t preview_interval =
+                        uint64_t(f.display_width) * f.display_height > 1920u * 1080u ? 33333 : 16666;
+                    if (preview_active_ && due(last_preview_pts, preview_interval)) {
                         last_preview_pts = vf->pts_us;
                         // Scale on the decoder GPU before downloading when possible. The preview
                         // must not force a full 4K readback for every decoded frame.
@@ -746,6 +764,11 @@ void Engine::RunSession(Link& link) {
                     log::Info("preview {:.1f} ms/decoded frame, virtual camera {:.1f} fps, {:.1f} ms/output frame",
                               decoded_frames ? preview_time.count() / 1000.0 / decoded_frames : 0.0,
                               output_frames / seconds, output_frames ? output_time.count() / 1000.0 / output_frames : 0.0);
+                    // The mean of the raw lag is taken against the final floor of this window.
+                    log::Info("frame lag {:.0f} ms avg, {:.0f} ms max above the best seen; decoder holds {} frames",
+                              lag_count ? (double(lag_sum) / double(lag_count) - double(lag_floor)) / 1000.0 : 0.0,
+                              double(lag_max) / 1000.0, decoder_held);
+                    lag_sum = lag_max = lag_count = 0;
                     decoded_frames = 0;
                     decode_time = {};
                     preview_time = {};
@@ -757,6 +780,7 @@ void Engine::RunSession(Link& link) {
                     log::Warn("decode error; requesting keyframe");
                     waiting_for_key = true;
                     decoder.Flush();
+                    decoder_held = 0;
                     send(proto::RequestKeyframe{});
                 }
             } else if (auto st = std::get_if<proto::Status>(&m)) {

@@ -390,7 +390,7 @@ struct StreamParser {
 /// encoding, which keeps the H.264 reference chain intact. Inactive until the first FrameAck arrives,
 /// so an older PC app behaves as before. Thread-safe.
 final class FrameGate: @unchecked Sendable {
-    static let maxDelayUs: UInt64 = 150_000
+    static let maxDelayUs: UInt64 = 100_000
     static let forgetUs: UInt64 = 1_000_000
 
     private let lock = NSLock()
