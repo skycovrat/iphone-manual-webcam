@@ -433,7 +433,8 @@ bool Nv12Scaler::Init(ID3D11Device* device) {
     d.device = device;  // wil's raw-pointer assignment AddRefs; the decoder keeps its own reference
     d.device->GetImmediateContext(&d.context);  // returns void, always succeeds
     if (!(d.video = d.device.try_query<ID3D11VideoDevice>())) return false;
-    if (!(d.video_ctx = d.device.try_query<ID3D11VideoContext>())) return false;
+    // The video context is an interface of the immediate context, not of the device.
+    if (!(d.video_ctx = d.context.try_query<ID3D11VideoContext>())) return false;
     return true;
 }
 
@@ -448,6 +449,8 @@ bool Nv12Scaler::Scale(const DecodedFrame& src, uint32_t dst_width, uint32_t dst
         d.out_h != dst_height) {
         if (!d.Reset(src.coded_width, src.coded_height, dst_width, dst_height)) {
             d.broken = true;
+            log::Warn("GPU scaling setup failed for {}x{} -> {}x{}; using the CPU", src.coded_width, src.coded_height,
+                      dst_width, dst_height);
             return false;
         }
         log::Info("GPU scale ready: {}x{} -> {}x{}", src.coded_width, src.coded_height, dst_width, dst_height);
