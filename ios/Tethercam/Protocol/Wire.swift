@@ -395,37 +395,53 @@ struct StreamParser {
 
 /// End-to-end flow control. A frame is admitted to the encoder only while the PC keeps up, so a slow
 /// link or decoder lowers the frame rate instead of building up delay. Frames are skipped before
-/// encoding, which keeps the H.264 reference chain intact. Inactive until the first FrameAck arrives,
-/// so an older PC app behaves as before. Thread-safe.
+/// encoding, which keeps the H.264 reference chain intact. The delay is counted from when a frame was
+/// sent: the time it spends inside the encoder (~75 ms at 4K) is not a queue and must not cost frame rate.
+/// Inactive until the first FrameAck arrives, so an older PC app behaves as before. Thread-safe.
 final class FrameGate: @unchecked Sendable {
-    static let maxDelayUs: UInt64 = 100_000
+    static let maxDelayUs: UInt64 = 80_000
+    static let maxInFlight = 12  // bounds the backlog if the encoder itself stalls
     static let forgetUs: UInt64 = 1_000_000
 
+    private struct Frame {
+        let ptsUs: UInt64
+        var sentUs: UInt64?
+    }
+
     private let lock = NSLock()
-    private var pending: [UInt64] = []  // PTS of admitted, unacknowledged frames, oldest first
+    private var pending: [Frame] = []  // admitted, unacknowledged frames, oldest first
     private var acking = false
 
     var active: Bool { lock.lock(); defer { lock.unlock() }; return acking }
 
-    func admit(ptsUs: UInt64) -> Bool {
+    /// `nowUs` is on the same clock as the times given to `sent`.
+    func admit(ptsUs: UInt64, nowUs: UInt64) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard acking else { return true }
+        // Before the first acknowledgement, frames are still tracked so that their send times are known.
         // A frame the encoder or sender dropped is never acknowledged: do not wait for it forever.
-        pending.removeAll { ptsUs > $0 && ptsUs - $0 > Self.forgetUs }
+        pending.removeAll { ptsUs > $0.ptsUs && ptsUs - $0.ptsUs > Self.forgetUs }
         // Two frames may always be in flight, so the pipeline overlaps at any frame rate.
-        if pending.count >= 2, let oldest = pending.first, ptsUs > oldest, ptsUs - oldest > Self.maxDelayUs {
-            return false
+        if acking, pending.count >= 2 {
+            if pending.count >= Self.maxInFlight { return false }
+            if let sent = pending.first?.sentUs, nowUs > sent, nowUs - sent > Self.maxDelayUs { return false }
         }
-        pending.append(ptsUs)
+        pending.append(Frame(ptsUs: ptsUs, sentUs: nil))
         return true
+    }
+
+    /// The encoded frame was handed to the network.
+    func sent(ptsUs: UInt64, nowUs: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let i = pending.firstIndex(where: { $0.ptsUs == ptsUs }) { pending[i].sentUs = nowUs }
     }
 
     func acknowledge(ptsUs: UInt64) {
         lock.lock()
         defer { lock.unlock() }
         acking = true
-        pending.removeAll { $0 <= ptsUs }
+        pending.removeAll { $0.ptsUs <= ptsUs }
     }
 
     /// New connection: the next PC may not send acknowledgements.

@@ -35,6 +35,17 @@ only after its own frame is out, so one encode time bounds the frame period. **C
 1 above 30 fps at 4K, plus `PrioritizeEncodingSpeedOverQuality`. The phone now reports its own timings
 (`Diagnostics` message, "iPhone:" lines in the agent log) to separate camera, encoder and transfer time.
 
+## 2026-12-24: 4K with phone-side timing (iPhone 13 Pro)
+
+| Mode | Camera | Encoder | Camera delivery | Encode | Capture to PC ack |
+|---|---|---|---|---|---|
+| 4K30 | 30 fps | 30 fps | 38-45 ms | 45-75 ms | 110-150 ms |
+| 4K60 | 60 fps | 39-47 fps | 31-36 ms | 71-83 ms | 120-147 ms |
+
+`MaxFrameDelayCount` 1 did not raise 4K60. The frame gate skipped 55-107 frames per 5 s: it counted 100 ms
+from capture, less than the pipeline's own latency. **Changed, not yet measured:** it counts from send.
+PC time per frame reaches 21 ms with the preview open, above the 16.7 ms that 60 fps allows.
+
 ## 2026-10-19: First Wi-Fi run, Linux host (app 0.1.15, agent 0.1.16 dev)
 
 **Setup:** iPhone 15 Pro Max, front camera, 1080p60 requested (20.4 Mbps), on 5 GHz Wi-Fi; the PC is on

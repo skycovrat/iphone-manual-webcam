@@ -97,7 +97,7 @@ final class Session: @unchecked Sendable {
             let time = CMSampleBufferGetPresentationTimeStamp(buffer)
             let ptsUs = time.isValid ? UInt64(max(0, CMTimeGetSeconds(time) * 1_000_000)) : 0
             self.timing.captured(ageUs: Self.ageUs(since: ptsUs))
-            guard self.gate.admit(ptsUs: ptsUs) else {
+            guard self.gate.admit(ptsUs: ptsUs, nowUs: Self.hostNowUs()) else {
                 self.timing.gated()
                 return
             }
@@ -484,6 +484,7 @@ final class Session: @unchecked Sendable {
             configSent = true
         }
         guard configSent else { return }
+        gate.sent(ptsUs: out.ptsUs, nowUs: Self.hostNowUs())
         send(.videoFrame(ptsUs: out.ptsUs, keyframe: out.keyframe, data: out.annexB))
         windowBytes += out.annexB.count
         windowFrames += 1
@@ -547,9 +548,13 @@ final class Session: @unchecked Sendable {
         return Int(min(150_000, max(2000, base * (fps > 30 ? 1.7 : 1.0))))
     }
 
+    static func hostNowUs() -> UInt64 {
+        UInt64(max(0, CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())) * 1_000_000))
+    }
+
     /// Time since a capture timestamp (both on the host time clock), nil if it makes no sense.
     static func ageUs(since ptsUs: UInt64) -> UInt64? {
-        let now = UInt64(max(0, CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())) * 1_000_000))
+        let now = hostNowUs()
         guard ptsUs > 0, now >= ptsUs, now - ptsUs < 10_000_000 else { return nil }
         return now - ptsUs
     }

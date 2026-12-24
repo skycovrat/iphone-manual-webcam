@@ -102,13 +102,24 @@ final class WireTests: XCTestCase {
 
     func testFrameGate() {
         let gate = FrameGate()
-        XCTAssertTrue(gate.admit(ptsUs: 0))
+        XCTAssertTrue(gate.admit(ptsUs: 0, nowUs: 0))
         gate.acknowledge(ptsUs: 0)
-        XCTAssertTrue(gate.admit(ptsUs: 1_000_000))
-        XCTAssertTrue(gate.admit(ptsUs: 1_033_000))
-        XCTAssertFalse(gate.admit(ptsUs: 1_200_000))
-        gate.acknowledge(ptsUs: 1_033_000)
-        XCTAssertTrue(gate.admit(ptsUs: 1_233_000))
+        XCTAssertTrue(gate.admit(ptsUs: 1_000_000, nowUs: 1_000_000))
+        XCTAssertTrue(gate.admit(ptsUs: 1_016_000, nowUs: 1_016_000))
+        // Still inside the encoder: its latency alone never skips frames.
+        XCTAssertTrue(gate.admit(ptsUs: 1_200_000, nowUs: 1_200_000))
+        gate.sent(ptsUs: 1_000_000, nowUs: 1_210_000)
+        XCTAssertTrue(gate.admit(ptsUs: 1_250_000, nowUs: 1_250_000))
+        XCTAssertFalse(gate.admit(ptsUs: 1_300_000, nowUs: 1_300_000))
+        gate.acknowledge(ptsUs: 1_200_000)
+        XCTAssertTrue(gate.admit(ptsUs: 1_316_000, nowUs: 1_316_000))
+    }
+
+    func testFrameGateBoundsFramesInFlight() {
+        let gate = FrameGate()
+        gate.acknowledge(ptsUs: 0)
+        for i in 1...FrameGate.maxInFlight { XCTAssertTrue(gate.admit(ptsUs: UInt64(i), nowUs: UInt64(i))) }
+        XCTAssertFalse(gate.admit(ptsUs: 100, nowUs: 100))
     }
 
     func testPipelineTiming() {
