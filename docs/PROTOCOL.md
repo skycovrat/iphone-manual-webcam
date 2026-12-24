@@ -151,7 +151,7 @@ rotation). The next frame after a `VideoConfig` is always a keyframe.
 
 The host sends one for every `VideoFrame`, after it has processed it. Once the device has seen the first
 one, it skips capture frames (before encoding) while the oldest unacknowledged frame was sent more than
-80 ms ago, or 12 frames are in flight.
+80 ms ago, or 4 frames are still being encoded.
 A device that never receives it behaves as before; older devices ignore it.
 
 ### 0x21 VideoFrame

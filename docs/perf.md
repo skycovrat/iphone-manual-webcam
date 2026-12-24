@@ -46,6 +46,13 @@ only after its own frame is out, so one encode time bounds the frame period. **C
 from capture, less than the pipeline's own latency. **Changed, not yet measured:** it counts from send.
 PC time per frame reaches 21 ms with the preview open, above the 16.7 ms that 60 fps allows.
 
+## 2026-12-24: 4K60 with the gate counting from send (iPhone 13 Pro)
+
+50 fps (from 39-47) with nothing skipped for the PC, but encode time 139 ms (from ~75) and capture to PC ack
+~200 ms (from ~135): the encoder queues about 7 frames and tops out near 50 fps. 1080p60: 60 fps, encode
+15 ms, ack 60 ms. 4K30: 30 fps, encode 74 ms, ack 145 ms. **Changed, not yet measured:** at most 4 frames
+in the encoder.
+
 ## 2026-10-19: First Wi-Fi run, Linux host (app 0.1.15, agent 0.1.16 dev)
 
 **Setup:** iPhone 15 Pro Max, front camera, 1080p60 requested (20.4 Mbps), on 5 GHz Wi-Fi; the PC is on

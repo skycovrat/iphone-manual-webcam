@@ -115,11 +115,16 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(gate.admit(ptsUs: 1_316_000, nowUs: 1_316_000))
     }
 
-    func testFrameGateBoundsFramesInFlight() {
+    func testFrameGateBoundsFramesInTheEncoder() {
         let gate = FrameGate()
         gate.acknowledge(ptsUs: 0)
-        for i in 1...FrameGate.maxInFlight { XCTAssertTrue(gate.admit(ptsUs: UInt64(i), nowUs: UInt64(i))) }
+        for i in 1...FrameGate.maxEncoding { XCTAssertTrue(gate.admit(ptsUs: UInt64(i), nowUs: UInt64(i))) }
         XCTAssertFalse(gate.admit(ptsUs: 100, nowUs: 100))
+        gate.sent(ptsUs: 1, nowUs: 101)
+        XCTAssertTrue(gate.admit(ptsUs: 102, nowUs: 102))
+        XCTAssertFalse(gate.admit(ptsUs: 103, nowUs: 103))
+        gate.discard(ptsUs: 2)
+        XCTAssertTrue(gate.admit(ptsUs: 104, nowUs: 104))
     }
 
     func testPipelineTiming() {

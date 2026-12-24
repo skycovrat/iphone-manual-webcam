@@ -400,7 +400,9 @@ struct StreamParser {
 /// Inactive until the first FrameAck arrives, so an older PC app behaves as before. Thread-safe.
 final class FrameGate: @unchecked Sendable {
     static let maxDelayUs: UInt64 = 80_000
-    static let maxInFlight = 12  // bounds the backlog if the encoder itself stalls
+    /// Frames still inside the encoder. It accepts more than it can finish: on an iPhone 13 Pro at 4K60 it
+    /// queued 7 (~140 ms) for 50 fps, so a longer queue buys delay, not frame rate.
+    static let maxEncoding = 4
     static let forgetUs: UInt64 = 1_000_000
 
     private struct Frame {
@@ -423,7 +425,7 @@ final class FrameGate: @unchecked Sendable {
         pending.removeAll { ptsUs > $0.ptsUs && ptsUs - $0.ptsUs > Self.forgetUs }
         // Two frames may always be in flight, so the pipeline overlaps at any frame rate.
         if acking, pending.count >= 2 {
-            if pending.count >= Self.maxInFlight { return false }
+            if pending.lazy.filter({ $0.sentUs == nil }).count >= Self.maxEncoding { return false }
             if let sent = pending.first?.sentUs, nowUs > sent, nowUs - sent > Self.maxDelayUs { return false }
         }
         pending.append(Frame(ptsUs: ptsUs, sentUs: nil))
@@ -435,6 +437,13 @@ final class FrameGate: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let i = pending.firstIndex(where: { $0.ptsUs == ptsUs }) { pending[i].sentUs = nowUs }
+    }
+
+    /// The encoded frame will not be sent, so no acknowledgement will come for it.
+    func discard(ptsUs: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        pending.removeAll { $0.ptsUs == ptsUs }
     }
 
     func acknowledge(ptsUs: UInt64) {

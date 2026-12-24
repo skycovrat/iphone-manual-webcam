@@ -464,6 +464,8 @@ final class Session: @unchecked Sendable {
     }
 
     private func send(frame out: H264Encoder.Output) {
+        var delivered = false
+        defer { if !delivered { gate.discard(ptsUs: out.ptsUs) } }
         guard streaming, !paused, server.isConnected else { return }
         // Backpressure: if more than ~250 ms of video is queued, drop until the next keyframe.
         let f = effectiveFormat()
@@ -484,6 +486,7 @@ final class Session: @unchecked Sendable {
             configSent = true
         }
         guard configSent else { return }
+        delivered = true
         gate.sent(ptsUs: out.ptsUs, nowUs: Self.hostNowUs())
         send(.videoFrame(ptsUs: out.ptsUs, keyframe: out.keyframe, data: out.annexB))
         windowBytes += out.annexB.count
