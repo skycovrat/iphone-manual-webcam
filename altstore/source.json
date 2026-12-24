@@ -25,6 +25,15 @@
       },
       "versions": [
         {
+          "version": "0.3.0",
+          "buildVersion": "19",
+          "date": "2026-12-24T11:40:44Z",
+          "localizedDescription": "Tethercam v0.3.0",
+          "downloadURL": "https://github.com/skycovrat/iphone-manual-webcam/releases/download/v0.3.0/Tethercam-unsigned.ipa",
+          "size": 405799,
+          "minOSVersion": "16.0"
+        },
+        {
           "version": "0.1.18",
           "buildVersion": "28",
           "date": "2026-11-02T07:01:24Z",
