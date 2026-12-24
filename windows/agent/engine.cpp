@@ -711,7 +711,11 @@ void Engine::RunSession(Link& link) {
                     };
                     const auto preview_start = Clock::now();
                     // Above 1080p the preview runs at 30 fps: at 60 its readback alone limits the frame rate.
+                    // While an app takes 4K from the virtual camera, 15 fps: both share this thread.
+                    const bool feeding_4k = uint64_t(target.width) * target.height > 1920u * 1080u && shm_open_ &&
+                        shm::Atomic(static_cast<shm::Header*>(shm_.view)->consumer_active).load(std::memory_order_acquire);
                     const uint64_t preview_interval =
+                        feeding_4k ? 66666 :
                         uint64_t(f.display_width) * f.display_height > 1920u * 1080u ? 33333 : 16666;
                     if (preview_active_ && due(last_preview_pts, preview_interval)) {
                         last_preview_pts = vf->pts_us;

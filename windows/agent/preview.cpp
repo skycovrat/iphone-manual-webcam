@@ -472,6 +472,16 @@ LRESULT CALLBACK PreviewWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             return 0;
         }
         case WM_SIZE:
+            // A minimized window shows nothing: stop preparing preview frames, as when it is closed.
+            if (wp == SIZE_MINIMIZED) {
+                KillTimer(hwnd, kTimerId);
+                self->engine_.SetPreview(false);
+                return 0;
+            }
+            if (IsWindowVisible(hwnd)) {
+                self->engine_.SetPreview(true);
+                SetTimer(hwnd, kTimerId, 15, nullptr);
+            }
             self->engine_.SetPreviewWidth(uint32_t(LOWORD(lp)));
             if (self->target_) self->target_->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
             return 0;
