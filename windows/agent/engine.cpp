@@ -785,6 +785,8 @@ void Engine::RunSession(Link& link) {
                     decoder_held = 0;
                     send(proto::RequestKeyframe{});
                 }
+            } else if (auto dg = std::get_if<proto::Diagnostics>(&m)) {
+                log::Info("iPhone: {}", dg->text);
             } else if (auto st = std::get_if<proto::Status>(&m)) {
                 {
                     std::lock_guard lock(mu_);

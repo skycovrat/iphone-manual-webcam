@@ -30,6 +30,7 @@ enum MessageType: UInt8 {
     case frameAck = 0x22
     case heartbeat = 0x30
     case status = 0x31
+    case diagnostics = 0x32
     case wifiPair = 0x40    // host -> device, over USB only
     case wifiPaired = 0x41  // device -> host, over USB only
     case error = 0x7F
@@ -109,6 +110,8 @@ enum Message: Equatable, Sendable {
     case heartbeat(sendTimeUs: UInt64)
     case status(thermal: UInt8, battery: UInt8, charging: Bool, bitrateKbps: UInt32, fpsX100: UInt16, cameraId: UInt8)
     case error(code: UInt16, message: String)
+    /// One line of phone-side timing for the PC's log.
+    case diagnostics(text: String)
     /// The host's key for later Wi-Fi sessions (16-byte host ID, 32-byte key).
     case wifiPair(hostId: Data, key: Data, name: String)
     /// status 0 = paired, 1 = Wireless is off.
@@ -197,6 +200,7 @@ extension Message {
         case .frameAck: return MessageType.frameAck.rawValue
         case .heartbeat: return MessageType.heartbeat.rawValue
         case .status: return MessageType.status.rawValue
+        case .diagnostics: return MessageType.diagnostics.rawValue
         case .error: return MessageType.error.rawValue
         case .wifiPair: return MessageType.wifiPair.rawValue
         case .wifiPaired: return MessageType.wifiPaired.rawValue
@@ -252,6 +256,8 @@ extension Message {
             p.u8(thermal); p.u8(battery); p.u8(charging ? 1 : 0); p.u32(bitrate); p.u16(fps); p.u8(camera)
         case let .error(code, message):
             p.u16(code); p.str(message)
+        case let .diagnostics(text):
+            p.str(text)
         case let .wifiPair(hostId, key, name):
             p.bytes(Self.fixed(hostId, 16)); p.bytes(Self.fixed(key, 32)); p.str(name)
         case let .wifiPaired(status, deviceId, name, port, address):
@@ -349,6 +355,8 @@ extension Message {
             msg = .status(thermal: thermal, battery: battery, charging: charging, bitrateKbps: bitrate, fpsX100: fps, cameraId: camera)
         case .error:
             msg = .error(code: r.u16(), message: r.str())
+        case .diagnostics:
+            msg = .diagnostics(text: r.str())
         case .wifiPair:
             msg = .wifiPair(hostId: Data(r.bytes(16)), key: Data(r.bytes(32)), name: r.str())
         case .wifiPaired:
@@ -426,5 +434,75 @@ final class FrameGate: @unchecked Sendable {
         defer { lock.unlock() }
         pending = []
         acking = false
+    }
+}
+
+/// Phone-side timing of the stream, sent to the PC for its log. Thread-safe.
+final class PipelineTiming: @unchecked Sendable {
+    private struct Samples {
+        var count = 0
+        var sum: UInt64 = 0
+        var peak: UInt64 = 0
+
+        mutating func add(_ us: UInt64) {
+            count += 1
+            sum += us
+            peak = max(peak, us)
+        }
+
+        /// "average/worst" in milliseconds.
+        var text: String { count == 0 ? "-" : "\(sum / UInt64(count) / 1000)/\(peak / 1000)" }
+    }
+
+    private struct Window {
+        var captured = 0, late = 0, gated = 0, encoded = 0
+        var camera = Samples(), encode = Samples(), ack = Samples()
+    }
+
+    private let lock = NSLock()
+    private var window = Window()
+
+    /// A frame arrived from the camera, `ageUs` after it was exposed.
+    func captured(ageUs: UInt64?) {
+        update { w in
+            w.captured += 1
+            if let ageUs { w.camera.add(ageUs) }
+        }
+    }
+
+    /// The camera discarded a frame because the app was still busy with an earlier one.
+    func late() { update { $0.late += 1 } }
+
+    /// The frame gate skipped a frame because the PC is behind.
+    func gated() { update { $0.gated += 1 } }
+
+    func encoded(us: UInt64) {
+        update { w in
+            w.encoded += 1
+            w.encode.add(us)
+        }
+    }
+
+    /// From exposure to the PC's acknowledgement.
+    func acknowledged(ageUs: UInt64) { update { $0.ack.add(ageUs) } }
+
+    func reset() { update { $0 = Window() } }
+
+    /// The window as one log line; starts a new one.
+    func report(seconds: Double) -> String {
+        lock.lock()
+        let w = window
+        window = Window()
+        lock.unlock()
+        let rate = { (n: Int) in String(format: "%.1f", seconds > 0 ? Double(n) / seconds : 0) }
+        let frames = "camera \(rate(w.captured)) fps (\(w.late) late, \(w.gated) skipped for the PC), encoder \(rate(w.encoded)) fps"
+        let times = "ms avg/worst: camera \(w.camera.text), encode \(w.encode.text), capture to PC ack \(w.ack.text)"
+        return "\(frames); \(times)"
+    }
+
+    private func update(_ change: (inout Window) -> Void) {
+        lock.lock()
+        change(&window)
+        lock.unlock()
     }
 }

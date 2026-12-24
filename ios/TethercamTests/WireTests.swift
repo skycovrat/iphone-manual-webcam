@@ -36,7 +36,7 @@ final class WireTests: XCTestCase {
 
     func testAllVectorsRoundTrip() throws {
         let v = try vectors()
-        XCTAssertEqual(v.count, 20)
+        XCTAssertEqual(v.count, 21)
         for (name, bytes) in v {
             let m = try decodeOne(bytes)
             XCTAssertEqual(m.encoded(), bytes, name)
@@ -109,6 +109,18 @@ final class WireTests: XCTestCase {
         XCTAssertFalse(gate.admit(ptsUs: 1_200_000))
         gate.acknowledge(ptsUs: 1_033_000)
         XCTAssertTrue(gate.admit(ptsUs: 1_233_000))
+    }
+
+    func testPipelineTiming() {
+        let timing = PipelineTiming()
+        timing.captured(ageUs: 30_000)
+        timing.captured(ageUs: 40_000)
+        timing.encoded(us: 20_000)
+        timing.gated()
+        XCTAssertEqual(timing.report(seconds: 1),
+                       "camera 2.0 fps (0 late, 1 skipped for the PC), encoder 1.0 fps; "
+                       + "ms avg/worst: camera 35/40, encode 20/20, capture to PC ack -")
+        XCTAssertTrue(timing.report(seconds: 1).hasPrefix("camera 0.0 fps"))
     }
 
     func testBitrateTableMatchesWindows() {

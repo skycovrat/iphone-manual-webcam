@@ -32,6 +32,7 @@ uint8_t TypeOf(const Message& msg) {
                           [](const CameraControls&) { return uint8_t(MsgType::CameraControls); },
                           [](const FocusPoint&) { return uint8_t(MsgType::FocusPoint); },
                           [](const FrameAck&) { return uint8_t(MsgType::FrameAck); },
+                          [](const Diagnostics&) { return uint8_t(MsgType::Diagnostics); },
                           [](const Unknown& u) { return u.type; },
                       },
                       msg);
@@ -124,6 +125,7 @@ void WritePayload(ByteWriter& w, const Message& msg) {
                        w.Str(m.address);
                    },
                    [&](const FrameAck& m) { w.U64(m.pts_us); },
+                   [&](const Diagnostics& m) { w.Str(m.text); },
                    [&](const Unknown&) {},
                },
                msg);
@@ -206,6 +208,15 @@ std::optional<Message> DecodePayload(uint8_t type, std::span<const uint8_t> payl
     case MsgType::FrameAck:
         out = FrameAck{r.U64()};
         break;
+    case MsgType::Diagnostics: {
+        // Goes straight into a log file: bound it and keep it on one line.
+        Diagnostics m{r.Str()};
+        if (m.text.size() > Diagnostics::kMaxText) m.text.resize(Diagnostics::kMaxText);
+        for (char& c : m.text)
+            if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+        out = std::move(m);
+        break;
+    }
     case MsgType::FocusPoint:
         out = FocusPoint{r.U16(), r.U16()};
         break;
@@ -335,7 +346,7 @@ const char* TypeName(const Message& msg) {
     static constexpr const char* kNames[] = {
         "Hello",       "Caps",       "SetCamera", "SetFormat", "Start", "Stop",  "RequestKeyframe",
         "SetOptions", "SetQuality", "VideoConfig", "VideoFrame", "Heartbeat", "Status", "Error", "WifiPair",
-        "WifiPaired", "CameraControls", "FocusPoint", "FrameAck", "Unknown"};
+        "WifiPaired", "CameraControls", "FocusPoint", "FrameAck", "Diagnostics", "Unknown"};
     return kNames[msg.index()];
 }
 

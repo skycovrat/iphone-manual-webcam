@@ -24,6 +24,8 @@ final class Session: @unchecked Sendable {
     private let encoder = H264Encoder()
     private var parser = StreamParser()
     private let gate = FrameGate()
+    private let timing = PipelineTiming()
+    private var timingStart = Date()
 
     // Requested by the host (or picked on the phone); the lens is remembered across launches.
     private static let cameraKey = "selectedCamera"
@@ -94,10 +96,21 @@ final class Session: @unchecked Sendable {
             guard let self, self.encoding else { return }
             let time = CMSampleBufferGetPresentationTimeStamp(buffer)
             let ptsUs = time.isValid ? UInt64(max(0, CMTimeGetSeconds(time) * 1_000_000)) : 0
-            guard self.gate.admit(ptsUs: ptsUs) else { return }
+            self.timing.captured(ageUs: Self.ageUs(since: ptsUs))
+            guard self.gate.admit(ptsUs: ptsUs) else {
+                self.timing.gated()
+                return
+            }
             self.encoder.encode(buffer)
         }
-        encoder.onOutput = { [weak self] out in self?.queue.async { self?.send(frame: out) } }
+        camera.onDrop = { [weak self] in
+            guard let self, self.encoding else { return }
+            self.timing.late()
+        }
+        encoder.onOutput = { [weak self] out in
+            self?.timing.encoded(us: out.encodeUs)
+            self?.queue.async { self?.send(frame: out) }
+        }
         encoder.onError = { [weak self] status in
             self?.queue.async { self?.reportError(.encoderFailure, "encoder error \(status)") }
         }
@@ -309,6 +322,7 @@ final class Session: @unchecked Sendable {
             }
         case let .frameAck(ptsUs):
             gate.acknowledge(ptsUs: ptsUs)
+            if let age = Self.ageUs(since: ptsUs) { timing.acknowledged(ageUs: age) }
         case let .setCamera(id):
             cameraId = id
             DispatchQueue.main.async { [weak self] in self?.onRemoteChange?(id, false) }
@@ -398,6 +412,8 @@ final class Session: @unchecked Sendable {
             self.queue.async {
                 guard generation == self.captureGeneration, self.streaming, !self.paused else { return }
                 if ok {
+                    self.timing.reset()
+                    self.timingStart = Date()
                     self.encoding = self.streaming
                     self.update { $0.streaming = true; $0.width = Int(self.format.width); $0.height = Int(self.format.height); $0.message = "Streaming" }
                 } else {
@@ -508,6 +524,12 @@ final class Session: @unchecked Sendable {
                 self.windowBytes = 0
                 self.windowFrames = 0
             }
+            let timed = now.timeIntervalSince(self.timingStart)
+            if tick % 5 == 0, self.streaming, !self.paused, timed >= 3 {
+                let mode = "\(self.format.width)x\(self.format.height)@\(self.effectiveFormat().fps)"
+                self.send(.diagnostics(text: "\(mode): \(self.timing.report(seconds: timed))"))
+                self.timingStart = now
+            }
         }
         t.resume()
         heartbeatTimer = t
@@ -523,6 +545,13 @@ final class Session: @unchecked Sendable {
         // Same table as windows/common/src/formats.cpp: 1080p30 = 12 Mbps, 4K30 = 40 Mbps, 60 fps ~1.7x.
         let base = 12000.0 * pow(Double(w * h) / (1920.0 * 1080.0), 0.87)
         return Int(min(150_000, max(2000, base * (fps > 30 ? 1.7 : 1.0))))
+    }
+
+    /// Time since a capture timestamp (both on the host time clock), nil if it makes no sense.
+    static func ageUs(since ptsUs: UInt64) -> UInt64? {
+        let now = UInt64(max(0, CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock())) * 1_000_000))
+        guard ptsUs > 0, now >= ptsUs, now - ptsUs < 10_000_000 else { return nil }
+        return now - ptsUs
     }
 
     static func thermalByte() -> UInt8 {

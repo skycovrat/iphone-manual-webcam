@@ -230,6 +230,8 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     /// Called on `videoQueue` for every captured frame.
     var onFrame: ((CMSampleBuffer) -> Void)?
+    /// Called on `videoQueue` when a frame was discarded because the previous one was still being handled.
+    var onDrop: (() -> Void)?
 
     static let maxWidth: UInt16 = 3840
     static let maxHeight: UInt16 = 2160
@@ -572,6 +574,10 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             }
         }
         onFrame?(frame)
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        onDrop?()
     }
 }
 

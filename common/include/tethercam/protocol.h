@@ -37,6 +37,7 @@ enum class MsgType : uint8_t {
     FrameAck = 0x22,  // host -> device
     Heartbeat = 0x30,
     Status = 0x31,
+    Diagnostics = 0x32,  // device -> host
     WifiPair = 0x40,    // host -> device, over USB only
     WifiPaired = 0x41,  // device -> host, over USB only
     Error = 0x7F,
@@ -162,6 +163,12 @@ struct FrameAck {
     uint64_t pts_us = 0;
 };
 
+// One line of phone-side timing, only for the host's log.
+struct Diagnostics {
+    static constexpr size_t kMaxText = 300;
+    std::string text;
+};
+
 // A message of a type this build doesn't know. Kept so callers can log and ignore it.
 struct Unknown {
     uint8_t type = 0;
@@ -181,7 +188,7 @@ struct FocusPoint { uint16_t x = 32768, y = 32768; };
 
 using Message = std::variant<Hello, Caps, SetCamera, SetFormat, Start, Stop, RequestKeyframe, SetOptions, SetQuality,
                              VideoConfig, VideoFrame, Heartbeat, Status, Error, WifiPair, WifiPaired,
-                             CameraControls, FocusPoint, FrameAck, Unknown>;
+                             CameraControls, FocusPoint, FrameAck, Diagnostics, Unknown>;
 
 // Serializes a full frame (header + payload).
 std::vector<uint8_t> Encode(const Message& msg);

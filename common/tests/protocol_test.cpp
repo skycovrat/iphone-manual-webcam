@@ -47,7 +47,13 @@ Message DecodeOne(const std::vector<uint8_t>& frame) {
 
 }  // namespace
 
-TEST(Protocol, VectorsFileHasAllTypes) { EXPECT_EQ(LoadVectors().size(), 20u); }
+TEST(Protocol, VectorsFileHasAllTypes) { EXPECT_EQ(LoadVectors().size(), 21u); }
+
+TEST(Protocol, DiagnosticsIsBoundedAndSingleLine) {
+    auto out = std::get<Diagnostics>(DecodeOne(Encode(Diagnostics{"a\nb" + std::string(1000, 'x')})));
+    EXPECT_EQ(out.text.size(), Diagnostics::kMaxText);
+    EXPECT_EQ(out.text.substr(0, 3), "a b");
+}
 
 TEST(Protocol, FrameAckRoundTrip) {
     StreamParser parser;

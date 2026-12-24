@@ -45,6 +45,7 @@ The payload follows the header directly.
 | 0x22 | `FrameAck` | host → device | `u64 pts_us` of a `VideoFrame` the host has finished with |
 | 0x30 | `Heartbeat` | both | Liveness, every 1 s |
 | 0x31 | `Status` | device → host | Thermal state, battery, actual bitrate |
+| 0x32 | `Diagnostics` | device → host | One line of phone-side timing for the host's log |
 | 0x40 | `WifiPair` | host → device, USB only | Hand over the Wi-Fi pairing key (M11) |
 | 0x41 | `WifiPaired` | device → host, USB only | Pairing result and the phone's Wi-Fi address (M11) |
 | 0x7F | `Error` | both | Report a problem |
@@ -180,6 +181,13 @@ A peer that hears nothing (no message of any kind) for **3 s** treats the connec
 | `camera_id` | u8 | Lens currently in use (`Caps` id), 255 = unknown. Appended in app 0.1.4; older devices omit it |
 
 Sent every 2 s while streaming. The host remembers `camera_id` so a lens picked on the phone survives reconnects.
+
+### 0x32 Diagnostics
+
+One `str text`, sent about every 5 s while streaming: camera and encoder frame rate, frames the camera
+discarded or the frame gate skipped, and average/worst milliseconds for camera delivery, encoding and
+capture-to-`FrameAck`. The host only logs it (cut at 300 bytes, control characters replaced by spaces).
+The wording is not a stable format. Older hosts ignore the message.
 
 ### 0x7F Error
 

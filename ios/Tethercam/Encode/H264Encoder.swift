@@ -12,12 +12,14 @@ final class H264Encoder: @unchecked Sendable {
         var width: UInt16
         var height: UInt16
         var parameterSets: Data?  // set on keyframes
+        var encodeUs: UInt64  // time from handing the frame to the encoder until it came out
     }
 
     private var session: VTCompressionSession?
     private(set) var width: Int32 = 0
     private(set) var height: Int32 = 0
     private var pixelFormat: OSType = 0
+    private var frameDelay = 0  // MaxFrameDelayCount of the current session (above 1440p)
     private var fps: Int32 = 30
     private var bitrateKbps: Int = 12000
     private var forceKeyframe = true
@@ -60,7 +62,8 @@ final class H264Encoder: @unchecked Sendable {
         let h = Int32(CVPixelBufferGetHeight(pixelBuffer))
         lock.lock()
         let pixelType = CVPixelBufferGetPixelFormatType(pixelBuffer)
-        if session == nil || w != width || h != height || pixelType != pixelFormat {
+        let delayChanged = w * h > Self.lowLatencyMaxPixels && frameDelay != Self.wantedFrameDelay(fps: fps)
+        if session == nil || w != width || h != height || pixelType != pixelFormat || delayChanged {
             lock.unlock()
             invalidate()
             lock.lock()
@@ -78,6 +81,7 @@ final class H264Encoder: @unchecked Sendable {
 
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         let props: CFDictionary? = key ? ([kVTEncodeFrameOptionKey_ForceKeyFrame: true] as [CFString: Any]) as CFDictionary : nil
+        let started = DispatchTime.now().uptimeNanoseconds
         let status = VTCompressionSessionEncodeFrame(
             s, imageBuffer: pixelBuffer, presentationTimeStamp: pts, duration: .invalid,
             frameProperties: props, infoFlagsOut: nil
@@ -87,7 +91,7 @@ final class H264Encoder: @unchecked Sendable {
                 self.onError?(status)
                 return
             }
-            self.handle(buffer)
+            self.handle(buffer, encodeUs: (DispatchTime.now().uptimeNanoseconds - started) / 1000)
         }
         if status != noErr { onError?(status) }
     }
@@ -96,6 +100,10 @@ final class H264Encoder: @unchecked Sendable {
     /// 4K it caps the frame rate below real time (~42 fps on an iPhone 15 Pro Max, ~22 fps on a 13 Pro,
     /// docs/perf.md), so above 1440p use the normal real-time encoder (no B-frames) at any frame rate.
     static let lowLatencyMaxPixels = Int32(2560 * 1440)
+
+    /// Frames the 4K encoder may hold. With 0 an encode call returns only once its own frame is out, so the
+    /// frame rate cannot exceed one frame per encode time. Above 30 fps let one frame overlap the next.
+    static func wantedFrameDelay(fps: Int32) -> Int { fps > 30 ? 1 : 0 }
 
     private func createSession(width w: Int32, height h: Int32) -> Bool {
         let lowLatency = w * h <= Self.lowLatencyMaxPixels
@@ -118,7 +126,10 @@ final class H264Encoder: @unchecked Sendable {
                              value: lowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         if !lowLatency {
-            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
+            frameDelay = Self.wantedFrameDelay(fps: fps)
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: frameDelay))
+            // At 4K bitrates the picture has headroom; encode time does not.
+            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
         }
         width = w
         height = h
@@ -137,7 +148,7 @@ final class H264Encoder: @unchecked Sendable {
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 2))
     }
 
-    private func handle(_ buffer: CMSampleBuffer) {
+    private func handle(_ buffer: CMSampleBuffer, encodeUs: UInt64) {
         guard let block = CMSampleBufferGetDataBuffer(buffer),
               let format = CMSampleBufferGetFormatDescription(buffer) else { return }
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
@@ -164,7 +175,8 @@ final class H264Encoder: @unchecked Sendable {
         let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
         let ptsUs = pts.isValid ? UInt64(max(0, CMTimeGetSeconds(pts) * 1_000_000)) : 0
         onOutput?(Output(annexB: AnnexB.fromAVCC(avcc), keyframe: keyframe, ptsUs: ptsUs,
-                         width: UInt16(dimensions.width), height: UInt16(dimensions.height), parameterSets: parameterSets))
+                         width: UInt16(dimensions.width), height: UInt16(dimensions.height), parameterSets: parameterSets,
+                         encodeUs: encodeUs))
     }
 
     static func parameterSets(_ fd: CMFormatDescription) -> Data {

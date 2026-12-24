@@ -22,6 +22,19 @@ From the agent log, portrait 2160x3840, preview open, no virtual camera consumer
 
 4K30 slower than 4K60 on the same PC and cable points at the phone's low-latency encoder mode.
 
+## 2026-12-23: 4K60 on the iPhone 13 Pro, phone vertical vs horizontal (after the SPS fix)
+
+| 4K60 | Delivered | PC time per frame | Frame lag avg |
+|---|---|---|---|
+| vertical | 45-53 fps | 7-8 ms | 48 ms |
+| horizontal | 41-45 fps | 6-11 ms | 47-52 ms |
+
+Samples are short (about 5 s each). Holding the phone horizontally does not raise the rate, so rotation is
+not the limit, and the PC has time to spare. Suspect: with `MaxFrameDelayCount` 0 each encode call returns
+only after its own frame is out, so one encode time bounds the frame period. **Changed, not yet measured:**
+1 above 30 fps at 4K, plus `PrioritizeEncodingSpeedOverQuality`. The phone now reports its own timings
+(`Diagnostics` message, "iPhone:" lines in the agent log) to separate camera, encoder and transfer time.
+
 ## 2026-10-19: First Wi-Fi run, Linux host (app 0.1.15, agent 0.1.16 dev)
 
 **Setup:** iPhone 15 Pro Max, front camera, 1080p60 requested (20.4 Mbps), on 5 GHz Wi-Fi; the PC is on
