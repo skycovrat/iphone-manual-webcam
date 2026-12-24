@@ -49,8 +49,10 @@ jobs:
               *) next="$major.$minor.$((patch + 1))" ;;
             esac
           fi
-          # Branch builds count up (0.2.<run>), so each one installs over the previous.
-          if [ "$GITHUB_REF" != refs/heads/main ]; then next="0.2.$GITHUB_RUN_NUMBER"; fi
+          # Releases start at 0.3.0: the 0.2.<run> test builds must be upgradable to them.
+          if [ "$(printf '%s\n' "$next" 0.3.0 | sort -V | head -1)" = "$next" ]; then next=0.3.0; fi
+          # Branch builds count up above the last release, so each one installs over the previous.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then next="${next%.*}.$((1000 + GITHUB_RUN_NUMBER))"; fi
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "Version $next" >> "$GITHUB_STEP_SUMMARY"
 
@@ -101,7 +103,7 @@ jobs:
           # Every green main build is published as the latest release.
           gh release create "v$VERSION" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "Tethercam v$VERSION" --generate-notes \
-            --notes "Windows: install the MSI (needs Windows 11 and the Apple Devices app). Linux: install the .deb for your Ubuntu release or the .rpm for Fedora (needs v4l2loopback; see docs/USER_GUIDE.md). iPhone: add the AltStore source https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/altstore/source.json, or sideload Tethercam-unsigned.ipa with Sideloadly/AltStore (signs it with your Apple ID). See README for details."
+            --notes "Windows: install the MSI (needs Windows 11 and the Apple Devices app; 4K at full frame rate also needs an HEVC decoder, the HEVC Video Extensions package, else 4K falls back to H.264). Linux: install the .deb for your Ubuntu release or the .rpm for Fedora (needs v4l2loopback; see docs/USER_GUIDE.md). iPhone: add the AltStore source https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/altstore/source.json, or sideload Tethercam-unsigned.ipa with Sideloadly/AltStore (signs it with your Apple ID). See README for details."
       - name: Add the release to the AltStore source
         # Commits to main with [skip ci]; altstore/** is also in paths-ignore above.
         env:
