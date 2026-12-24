@@ -471,16 +471,17 @@ LRESULT CALLBACK PreviewWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
             EndPaint(hwnd, &ps);
             return 0;
         }
-        case WM_SIZE:
-            // A minimized window shows nothing: stop preparing preview frames, as when it is closed.
-            if (wp == SIZE_MINIMIZED) {
-                KillTimer(hwnd, kTimerId);
-                self->engine_.SetPreview(false);
+        case WM_SYSCOMMAND:
+            // Minimize goes to the tray like Close: a minimized window made the virtual camera stutter at 4K.
+            if ((wp & 0xFFF0) == SC_MINIMIZE) {
+                self->Hide();
                 return 0;
             }
-            if (IsWindowVisible(hwnd)) {
-                self->engine_.SetPreview(true);
-                SetTimer(hwnd, kTimerId, 15, nullptr);
+            break;
+        case WM_SIZE:
+            if (wp == SIZE_MINIMIZED) {  // minimized some other way (Win+D, Win+M)
+                self->Hide();
+                return 0;
             }
             self->engine_.SetPreviewWidth(uint32_t(LOWORD(lp)));
             if (self->target_) self->target_->Resize(D2D1::SizeU(LOWORD(lp), HIWORD(lp)));
