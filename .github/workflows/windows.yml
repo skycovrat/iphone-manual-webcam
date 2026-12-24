@@ -34,7 +34,7 @@ jobs:
           ./windows/installer/build.ps1 -Version "${{ inputs.version }}"
       - uses: actions/upload-artifact@v4
         with:
-          name: tethercam-windows
+          name: tethercam-hevc-windows-${{ inputs.version }}
           path: |
             build/vs2026-x64/Tethercam-*.msi
             build/vs2026-x64/tools/*/Release/*.exe

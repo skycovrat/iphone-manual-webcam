@@ -42,7 +42,10 @@ jobs:
           codesign -d --entitlements :- Payload/Tethercam.app
           zip -qry Tethercam-unsigned.ipa Payload
           ls -l Tethercam-unsigned.ipa
+      - name: Name the IPA after its version
+        working-directory: ios
+        run: cp Tethercam-unsigned.ipa Tethercam-HEVC-${{ inputs.version }}.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: tethercam-ios
-          path: ios/Tethercam-unsigned.ipa
+          name: tethercam-hevc-ios-${{ inputs.version }}
+          path: ios/Tethercam-HEVC-${{ inputs.version }}.ipa

@@ -49,6 +49,8 @@ jobs:
               *) next="$major.$minor.$((patch + 1))" ;;
             esac
           fi
+          # Branch builds count up (0.2.<run>), so each one installs over the previous.
+          if [ "$GITHUB_REF" != refs/heads/main ]; then next="0.2.$GITHUB_RUN_NUMBER"; fi
           echo "version=$next" >> "$GITHUB_OUTPUT"
           echo "Version $next" >> "$GITHUB_STEP_SUMMARY"
 
@@ -86,9 +88,9 @@ jobs:
       - name: Collect files and checksums
         run: |
           mkdir out
-          cp dist/tethercam-windows/Tethercam-*.msi out/
+          cp dist/tethercam-hevc-windows-*/Tethercam-*.msi out/
           cp dist/tethercam-linux-*/Tethercam-* out/
-          cp dist/tethercam-ios/Tethercam-unsigned.ipa out/
+          cp dist/tethercam-hevc-ios-*/*.ipa out/Tethercam-unsigned.ipa
           cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
       - name: Tag and publish release
         # Creates the tag on this commit. Tags pushed with the workflow token don't start other runs.

@@ -51,6 +51,7 @@ final class Session: @unchecked Sendable {
     private var rotation: UInt16 = 0
     private var format = (width: UInt16(1920), height: UInt16(1080), fps: UInt16(30))
     private var requestedBitrate: UInt32 = 0
+    private var hevc = false  // codec the PC asked for
     private var streaming = false
     private var paused = false
     private var thermalLimited = false
@@ -289,7 +290,7 @@ final class Session: @unchecked Sendable {
         send(.setQuality(quality))
         send(.cameraControls(controls))
         if let m = savedMirror { send(.setOptions(mirror: m, rotation: rotation, dimPreview: false)) }
-        send(.caps(cameras: camera.cameras, codecs: 1))
+        send(.caps(cameras: camera.cameras, codecs: 3))  // H.264 and HEVC
         let transport = server.isWifi ? "Wi-Fi" : "USB"
         update { $0.connected = true; $0.message = "Connected"; $0.transport = transport }
     }
@@ -358,7 +359,8 @@ final class Session: @unchecked Sendable {
                 send(.wifiPaired(status: 1, deviceId: pairings.deviceId, name: UIDevice.current.name, port: Wire.wifiPort,
                                  address: ""))
             }
-        case let .setFormat(w, h, fps, _, bitrate):
+        case let .setFormat(w, h, fps, codec, bitrate):
+            hevc = codec == 1
             format = (w, h, max(1, fps))
             requestedBitrate = bitrate
             disableBlurForLargeFormatIfNeeded()
@@ -405,7 +407,7 @@ final class Session: @unchecked Sendable {
         let generation = captureGeneration
         encoding = false
         let f = effectiveFormat()
-        encoder.configure(fps: f.fps, bitrateKbps: f.bitrateKbps)
+        encoder.configure(fps: f.fps, bitrateKbps: f.bitrateKbps, hevc: hevc)
         configSent = false
         camera.start(cameraId: cameraId, width: format.width, height: format.height, fps: UInt16(f.fps)) { [weak self] ok in
             guard let self else { return }
@@ -480,7 +482,7 @@ final class Session: @unchecked Sendable {
         dropUntilKeyframe = false
 
         if out.keyframe, let ps = out.parameterSets, !ps.isEmpty, !configSent || ps != lastParameterSets {
-            send(.videoConfig(codec: 0, width: out.width, height: out.height,
+            send(.videoConfig(codec: out.hevc ? 1 : 0, width: out.width, height: out.height,
                               fps: UInt16(f.fps), parameterSets: ps))
             lastParameterSets = ps
             configSent = true
@@ -530,7 +532,8 @@ final class Session: @unchecked Sendable {
             }
             let timed = now.timeIntervalSince(self.timingStart)
             if tick % 5 == 0, self.streaming, !self.paused, timed >= 3 {
-                let mode = "\(self.format.width)x\(self.format.height)@\(self.effectiveFormat().fps)"
+                let size = "\(self.format.width)x\(self.format.height)@\(self.effectiveFormat().fps)"
+                let mode = "\(size) \(self.hevc ? "HEVC" : "H.264")"
                 self.send(.diagnostics(text: "\(mode): \(self.timing.report(seconds: timed))"))
                 self.timingStart = now
             }

@@ -4,7 +4,7 @@
   registers the virtual camera with the agent (install switch), and starts the agent at login.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Tethercam"
+  <Package Name="Tethercam HEVC"
            Manufacturer="Tethercam contributors"
            Version="$(var.Version)"
            UpgradeCode="3F0C1C7A-5C55-4B8A-9F0E-6A2D7C1B9E41"
@@ -33,7 +33,7 @@
     <ComponentGroup Id="Core" Directory="INSTALLFOLDER">
       <Component Id="Agent" Guid="6E7B5B1D-2C1B-4D3A-9B44-1E2A3F0D7C11">
         <File Id="AgentExe" Source="$(var.BinDir)\tethercam-agent.exe" KeyPath="yes">
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Tethercam"
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Tethercam HEVC"
                     Description="iPhone webcam over USB" WorkingDirectory="INSTALLFOLDER" Advertise="yes"
                     Icon="TethercamIcon" />
         </File>

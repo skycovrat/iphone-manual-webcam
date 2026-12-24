@@ -47,6 +47,10 @@ struct DecodedFrame {
     std::function<image::Nv12View()> view_fn;  // decoder implementation detail
 };
 
+// True when this PC has a Media Foundation HEVC decoder (the "HEVC Video Extensions" package provides one).
+bool HevcDecoderAvailable();
+
+// Decodes H.264, or HEVC when Init is asked to (the name predates HEVC).
 class H264Decoder {
 public:
     // Called for every decoded frame. Valid only during the callback.
@@ -58,7 +62,7 @@ public:
     H264Decoder& operator=(const H264Decoder&) = delete;
 
     // Creates the decoder. With prefer_hardware, tries DXVA through a D3D11 device first.
-    bool Init(uint32_t width, uint32_t height, uint32_t fps, bool prefer_hardware);
+    bool Init(uint32_t width, uint32_t height, uint32_t fps, bool prefer_hardware, bool hevc = false);
     bool IsHardware() const;
     // The device backing hardware decoding (nullptr with software decoding), e.g. for Nv12Scaler.
     ID3D11Device* Device() const;

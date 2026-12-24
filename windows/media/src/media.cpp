@@ -260,6 +260,29 @@ struct H264Decoder::Impl {
     }
 };
 
+namespace {
+
+// The synchronous HEVC decoder MFT, or null. HEVC has no in-box decoder class to create by id.
+wil::com_ptr<IMFTransform> CreateHevcDecoder() {
+    MFT_REGISTER_TYPE_INFO input{MFMediaType_Video, MFVideoFormat_HEVC};
+    IMFActivate** found = nullptr;
+    UINT32 count = 0;
+    wil::com_ptr<IMFTransform> mft;
+    if (FAILED(MFTEnumEx(MFT_CATEGORY_VIDEO_DECODER, MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER, &input,
+                         nullptr, &found, &count)))
+        return mft;
+    for (UINT32 i = 0; i < count; ++i) {
+        if (!mft && FAILED(found[i]->ActivateObject(IID_PPV_ARGS(&mft)))) mft.reset();
+        found[i]->Release();
+    }
+    CoTaskMemFree(found);
+    return mft;
+}
+
+}  // namespace
+
+bool HevcDecoderAvailable() { return CreateHevcDecoder() != nullptr; }
+
 H264Decoder::H264Decoder() : impl_(std::make_unique<Impl>()) {}
 H264Decoder::~H264Decoder() {
     if (impl_->mft) impl_->mft->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
@@ -269,14 +292,19 @@ bool H264Decoder::IsHardware() const { return impl_->hardware; }
 
 ID3D11Device* H264Decoder::Device() const { return impl_->device.get(); }
 
-bool H264Decoder::Init(uint32_t width, uint32_t height, uint32_t fps, bool prefer_hardware) {
+bool H264Decoder::Init(uint32_t width, uint32_t height, uint32_t fps, bool prefer_hardware, bool hevc) {
+    const char* codec = hevc ? "HEVC" : "H.264";
     auto& d = *impl_;
     d = Impl{};
     d.width = width;
     d.height = height;
     d.fps = fps ? fps : 30;
-    if (FAILED(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d.mft)))) {
-        log::Error("H.264 decoder MFT not available");
+    if (hevc)
+        d.mft = CreateHevcDecoder();
+    else if (FAILED(CoCreateInstance(CLSID_CMSH264DecoderMFT, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d.mft))))
+        d.mft.reset();
+    if (!d.mft) {
+        log::Error("{} decoder MFT not available", codec);
         return false;
     }
     if (wil::com_ptr<IMFAttributes> attrs; SUCCEEDED(d.mft->GetAttributes(&attrs))) {
@@ -293,12 +321,12 @@ bool H264Decoder::Init(uint32_t width, uint32_t height, uint32_t fps, bool prefe
     wil::com_ptr<IMFMediaType> in;
     MFCreateMediaType(&in);
     in->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
-    in->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_H264);
+    in->SetGUID(MF_MT_SUBTYPE, hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264);
     MFSetAttributeSize(in.get(), MF_MT_FRAME_SIZE, width, height);
     MFSetAttributeRatio(in.get(), MF_MT_FRAME_RATE, d.fps, 1);
     in->SetUINT32(MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive);
     if (FAILED(d.mft->SetInputType(0, in.get(), 0))) {
-        log::Error("decoder rejected H.264 input type {}x{}", width, height);
+        log::Error("decoder rejected {} input type {}x{}", codec, width, height);
         return false;
     }
     if (!d.SetOutputNv12()) {
@@ -307,7 +335,7 @@ bool H264Decoder::Init(uint32_t width, uint32_t height, uint32_t fps, bool prefe
     }
     d.mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
     d.mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
-    log::Info("H.264 decoder ready: {}x{} @ {} ({})", width, height, d.fps, d.hardware ? "hardware" : "software");
+    log::Info("{} decoder ready: {}x{} @ {} ({})", codec, width, height, d.fps, d.hardware ? "hardware" : "software");
     return true;
 }
 

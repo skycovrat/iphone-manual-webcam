@@ -45,7 +45,7 @@ targets:
     info:
       path: Tethercam/Info.plist
       properties:
-        CFBundleDisplayName: Tethercam
+        CFBundleDisplayName: Tethercam HEVC
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSCameraUsageDescription: Tethercam streams your camera to your PC over the USB cable, or over Wi-Fi to PCs you paired.

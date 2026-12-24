@@ -190,6 +190,9 @@ discarded or the frame gate skipped, and average/worst milliseconds for camera d
 capture-to-`FrameAck`. The host only logs it (cut at 300 bytes, control characters replaced by spaces).
 The wording is not a stable format. Older hosts ignore the message.
 
+HEVC: the device sets bit 1 of `Caps.codecs`; a host that can decode it sets `SetFormat.codec` = 1 (the
+Windows host does so above 1440p). `VideoConfig` then carries VPS, SPS and PPS.
+
 ### 0x7F Error
 
 | Field | Type |

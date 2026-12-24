@@ -2,7 +2,7 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
-/// Hardware H.264 encoder (VideoToolbox) configured for low latency (TECH_SPEC §5).
+/// Hardware H.264 or HEVC encoder (VideoToolbox) configured for low latency (TECH_SPEC §5).
 /// Output is Annex-B; parameter sets are reported separately for VideoConfig.
 final class H264Encoder: @unchecked Sendable {
     struct Output {
@@ -12,6 +12,7 @@ final class H264Encoder: @unchecked Sendable {
         var width: UInt16
         var height: UInt16
         var parameterSets: Data?  // set on keyframes
+        var hevc: Bool
         var encodeUs: UInt64  // time from handing the frame to the encoder until it came out
     }
 
@@ -21,6 +22,8 @@ final class H264Encoder: @unchecked Sendable {
     private var pixelFormat: OSType = 0
     private var frameDelay = 0  // MaxFrameDelayCount of the current session (above 1440p)
     private var fps: Int32 = 30
+    private var wantsHevc = false
+    private var sessionHevc = false
     private var bitrateKbps: Int = 12000
     private var forceKeyframe = true
     private let lock = NSLock()
@@ -29,11 +32,12 @@ final class H264Encoder: @unchecked Sendable {
 
     deinit { invalidate() }
 
-    func configure(fps: Int, bitrateKbps: Int) {
+    func configure(fps: Int, bitrateKbps: Int, hevc: Bool) {
         lock.lock()
         defer { lock.unlock() }
         self.fps = Int32(fps)
         self.bitrateKbps = bitrateKbps
+        wantsHevc = hevc
         if let s = session { applyRate(s) }
         forceKeyframe = true
     }
@@ -63,7 +67,7 @@ final class H264Encoder: @unchecked Sendable {
         lock.lock()
         let pixelType = CVPixelBufferGetPixelFormatType(pixelBuffer)
         let delayChanged = w * h > Self.lowLatencyMaxPixels && frameDelay != Self.wantedFrameDelay(fps: fps)
-        if session == nil || w != width || h != height || pixelType != pixelFormat || delayChanged {
+        if session == nil || w != width || h != height || pixelType != pixelFormat || delayChanged || sessionHevc != wantsHevc {
             lock.unlock()
             invalidate()
             lock.lock()
@@ -106,31 +110,37 @@ final class H264Encoder: @unchecked Sendable {
     static func wantedFrameDelay(fps: Int32) -> Int { fps > 30 ? 1 : 0 }
 
     private func createSession(width w: Int32, height h: Int32) -> Bool {
-        let lowLatency = w * h <= Self.lowLatencyMaxPixels
+        let hevc = wantsHevc
+        let codec = hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
+        let lowLatency = !hevc && w * h <= Self.lowLatencyMaxPixels
         let spec: [CFString: Any] = lowLatency ? [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true] : [:]
         var s: VTCompressionSession?
         var status = VTCompressionSessionCreate(
-            allocator: nil, width: w, height: h, codecType: kCMVideoCodecType_H264,
+            allocator: nil, width: w, height: h, codecType: codec,
             encoderSpecification: spec as CFDictionary, imageBufferAttributes: nil,
             compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &s)
         if status != noErr && lowLatency {
             s = nil
             status = VTCompressionSessionCreate(
-                allocator: nil, width: w, height: h, codecType: kCMVideoCodecType_H264,
+                allocator: nil, width: w, height: h, codecType: codec,
                 encoderSpecification: nil, imageBufferAttributes: nil,
                 compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &s)
         }
         guard status == noErr, let s else { return false }
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        let h264Profile = lowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ProfileLevel,
-                             value: lowLatency ? kVTProfileLevel_H264_ConstrainedHigh_AutoLevel : kVTProfileLevel_H264_High_AutoLevel)
+                             value: hevc ? kVTProfileLevel_HEVC_Main_AutoLevel : h264Profile)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         if !lowLatency {
             frameDelay = Self.wantedFrameDelay(fps: fps)
             VTSessionSetProperty(s, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: frameDelay))
-            // At 4K bitrates the picture has headroom; encode time does not.
-            VTSessionSetProperty(s, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
+            // H.264 at 4K bitrates has picture headroom; encode time does not. HEVC keeps full quality.
+            if !hevc {
+                VTSessionSetProperty(s, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
+            }
         }
+        sessionHevc = hevc
         width = w
         height = h
         applyRate(s)
@@ -168,33 +178,40 @@ final class H264Encoder: @unchecked Sendable {
            let notSync = first[kCMSampleAttachmentKey_NotSync] as? Bool {
             keyframe = !notSync
         }
+        let hevc = CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_HEVC
         var parameterSets: Data?
         if keyframe, let fd = CMSampleBufferGetFormatDescription(buffer) {
-            parameterSets = Self.parameterSets(fd)
+            parameterSets = Self.parameterSets(fd, hevc: hevc)
         }
         let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
         let ptsUs = pts.isValid ? UInt64(max(0, CMTimeGetSeconds(pts) * 1_000_000)) : 0
         onOutput?(Output(annexB: AnnexB.fromAVCC(avcc), keyframe: keyframe, ptsUs: ptsUs,
                          width: UInt16(dimensions.width), height: UInt16(dimensions.height), parameterSets: parameterSets,
-                         encodeUs: encodeUs))
+                         hevc: hevc, encodeUs: encodeUs))
     }
 
-    static func parameterSets(_ fd: CMFormatDescription) -> Data {
-        var out = Data()
-        var count = 0
-        CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-            fd, parameterSetIndex: 0, parameterSetPointerOut: nil, parameterSetSizeOut: nil,
-            parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
-        for i in 0..<count {
-            var ptr: UnsafePointer<UInt8>?
-            var size = 0
-            if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-                fd, parameterSetIndex: i, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size,
-                parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr, let ptr {
-                out.append(contentsOf: AnnexB.startCode)
-                out.append(ptr, count: size)
-            }
+    /// Parameter sets as Annex-B: SPS and PPS, plus the VPS for HEVC.
+    static func parameterSets(_ fd: CMFormatDescription, hevc: Bool) -> Data {
+        func get(_ i: Int, _ ptr: inout UnsafePointer<UInt8>?, _ size: inout Int, _ count: inout Int) -> OSStatus {
+            hevc
+                ? CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(
+                    fd, parameterSetIndex: i, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size,
+                    parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
+                : CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
+                    fd, parameterSetIndex: i, parameterSetPointerOut: &ptr, parameterSetSizeOut: &size,
+                    parameterSetCountOut: &count, nalUnitHeaderLengthOut: nil)
         }
+        var out = Data()
+        var ptr: UnsafePointer<UInt8>?
+        var size = 0
+        var count = 0
+        var index = 0
+        repeat {
+            guard get(index, &ptr, &size, &count) == noErr, let bytes = ptr else { break }
+            out.append(contentsOf: AnnexB.startCode)
+            out.append(bytes, count: size)
+            index += 1
+        } while index < count
         return out
     }
 }

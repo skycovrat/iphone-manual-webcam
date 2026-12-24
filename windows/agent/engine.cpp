@@ -478,6 +478,9 @@ void Engine::RunSession(Link& link) {
     media::Nv12Scaler preview_scaler;
     uint32_t decoder_width = 0, decoder_height = 0, decoder_fps = 0;
     bool decoder_ready = false;
+    proto::Codec decoder_codec = proto::Codec::H264;
+    bool phone_has_hevc = false;
+    bool hevc_failed = false;  // the decoder would not start: stay on H.264 for this session
     HostClock clock;
     clock.Anchor();
     std::vector<uint8_t> parameter_sets;
@@ -542,6 +545,14 @@ void Engine::RunSession(Link& link) {
         sf.height = static_cast<uint16_t>(chosen.height);
         sf.fps = static_cast<uint16_t>(chosen.fps);
         sf.bitrate_kbps = DefaultBitrateKbps(chosen.width, chosen.height, chosen.fps);
+        // 4K uses HEVC when both ends can: the iPhone's H.264 encoder stops near 50 fps there.
+        if (phone_has_hevc && !hevc_failed && chosen.width * chosen.height > 2560u * 1440u) {
+            if (media::HevcDecoderAvailable())
+                sf.codec = proto::Codec::Hevc;
+            else
+                log::Warn("no HEVC decoder on this PC, using H.264: install \"HEVC Video Extensions\"");
+        }
+        log::Info("codec: {}", sf.codec == proto::Codec::Hevc ? "HEVC" : "H.264");
         log::Info("requesting {} {}x{} @ {} ({} kbps) for a {}x{} @ {} consumer", cam->label, chosen.width,
                   chosen.height, chosen.fps, sf.bitrate_kbps, want.width, want.height, want.fps);
         proto::SetOptions opts{uint8_t(s.mirror), s.rotation, 0};
@@ -635,6 +646,7 @@ void Engine::RunSession(Link& link) {
                     for (const auto& f : c.formats) list += std::format(" {}x{}@{}", f.width, f.height, f.max_fps);
                     log::Info("camera {} '{}':{}", c.camera_id, c.label, list);
                 }
+                phone_has_hevc = (caps->codecs & 2) != 0;
                 have_caps = true;
                 streaming = false;  // (re)start with the new capabilities if a consumer is waiting
                 Notify();
@@ -644,10 +656,16 @@ void Engine::RunSession(Link& link) {
                     continue;
                 }
                 // Without this the decoder can sit on several frames at 4K, adding that much delay.
-                parameter_sets = annexb::DisableReordering(vc->parameter_sets);
-                if (!decoder_ready || decoder_width != vc->width || decoder_height != vc->height ||
+                const bool hevc = vc->codec == proto::Codec::Hevc;
+                parameter_sets = hevc ? vc->parameter_sets : annexb::DisableReordering(vc->parameter_sets);
+                if (!decoder_ready || decoder_codec != vc->codec || decoder_width != vc->width || decoder_height != vc->height ||
                     decoder_fps != vc->fps) {
-                    decoder_ready = decoder.Init(vc->width, vc->height, vc->fps, opt_.prefer_hardware_decode);
+                    decoder_ready = decoder.Init(vc->width, vc->height, vc->fps, opt_.prefer_hardware_decode, hevc);
+                    decoder_codec = vc->codec;
+                    if (!decoder_ready && hevc) {
+                        hevc_failed = true;
+                        camera_dirty_ = true;  // ask again, for H.264
+                    }
                     decoder_width = vc->width;
                     decoder_height = vc->height;
                     decoder_fps = vc->fps;
